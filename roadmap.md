@@ -6,4 +6,5 @@
 - [x] Kalıcı depo yapısı: birim, depo (Ana Depo, Mutfak Deposu), raf, parti, raf stoğu, hareket, transfer, sayım
 - [x] Transfer, sayım ve hareket geçmişi ekranları
 - [x] Ürün arama, ürün stok detayı, mobil kart görünümü; demo şifresi pastane2026
+- [x] Örnek ürün ve partiler; Stok Girişi / Stok Çıkışı (FEFO, onay adımı)
 - [x] Rol yetkileri (ekran + RLS), demo hesapları, depo yetkisi ve depo seçimi

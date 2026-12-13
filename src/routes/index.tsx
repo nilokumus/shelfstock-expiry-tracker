@@ -10,6 +10,7 @@ import {
 import { ProductDialog } from "@/components/ProductDialog";
 import { LoginScreen } from "@/components/LoginScreen";
 import { StockOperations } from "@/components/StockOperations";
+import { StockMoveDialog, type MoveMode } from "@/components/StockMoveDialog";
 import { ProductStockDetails } from "@/components/ProductStockDetails";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { showInventoryAlert } from "@/lib/inventory-alerts";
@@ -68,6 +69,7 @@ function Index() {
   const [batches, setBatches] = useState<db.Batch[]>([]);
   const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<Product | null>(null);
+  const [move, setMove] = useState<{ mode: MoveMode; code: string } | null>(null);
   const reloadProducts = useCallback(async () => {
     if (!warehouseId) return;
     const [ps, bs] = await Promise.all([db.loadProducts(warehouseId), db.loadBatches()]);
@@ -154,12 +156,10 @@ function Index() {
   const currentWarehouse = warehouses.find((w) => w.id === warehouseId);
   const rowActions = (p: Product) => (
                         <div className="flex items-center gap-1.5">
-                          {perm.removeStock && <button aria-label={`${p.name} stok düş`} onClick={() => void change(p.code, -1)}
-                            className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary"><Minus className="size-3.5" />Stok Düş</button>}
-                          {perm.addStock && <button aria-label={`${p.name} stok ekle`} onClick={() => void change(p.code, 1)}
-                            className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground hover:brightness-110"><Plus className="size-3.5" />Stok Ekle</button>}
-                          {(perm.addStock || perm.removeStock) && <QuickQuantity name={p.name} unit={p.unit} canAdd={perm.addStock} canRemove={perm.removeStock}
-                            onApply={(delta) => change(p.code, delta)} onInvalid={() => reportError("Geçerli bir miktar girin (0'dan büyük).")} />}
+                          {perm.addStock && <button aria-label={`${p.name} stok girişi`} onClick={() => setMove({ mode: "giris", code: p.code })}
+                            className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground hover:brightness-110"><Plus className="size-3.5" />Stok Girişi</button>}
+                          {perm.removeStock && <button aria-label={`${p.name} stok çıkışı`} onClick={() => setMove({ mode: "cikis", code: p.code })}
+                            className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary"><Minus className="size-3.5" />Stok Çıkışı</button>}
                           {perm.editProduct && <button aria-label={`${p.name} düzenle`} title="Düzenle" onClick={() => setDialog({ open: true, edit: p })}
                             className="grid size-8 place-items-center rounded-lg text-primary hover:bg-secondary"><Pencil className="size-4" /></button>}
                           {perm.deleteProduct && <button aria-label={`${p.name} sil`} title="Sil" onClick={() => removeProduct(p)}
@@ -179,6 +179,10 @@ function Index() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+          {perm.addStock && <button onClick={() => setMove({ mode: "giris", code: "" })}
+            className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground hover:bg-secondary"><Plus className="size-4" />Stok Girişi</button>}
+          {perm.removeStock && <button onClick={() => setMove({ mode: "cikis", code: "" })}
+            className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground hover:bg-secondary"><Minus className="size-4" />Stok Çıkışı</button>}
           {perm.addProduct && <button onClick={() => setDialog({ open: true, edit: null })}
             className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground hover:brightness-110">
             <Plus className="size-4" />Yeni Ürün Ekle
@@ -364,6 +368,8 @@ function Index() {
             </table>
           </div>
         </section>
+        {currentWarehouse && <StockMoveDialog mode={move?.mode ?? "giris"} open={move !== null} onOpenChange={(o) => { if (!o) setMove(null); }}
+          initialCode={move?.code ?? ""} products={products} shelves={shelves} batches={batches} warehouse={currentWarehouse} onDone={reloadProducts} />}
         <Dialog open={detail !== null} onOpenChange={(o) => { if (!o) setDetail(null); }}>
           <DialogContent>
             <DialogHeader>
@@ -409,34 +415,6 @@ function Index() {
           </section>
         )}
       </main>
-    </div>
-  );
-}
-
-/** Toplu stok girişi/çıkışı: boş kutu 1 sayılır, başarılı işlemden sonra kutu temizlenir. */
-function QuickQuantity({ name, unit, canAdd, canRemove, onApply, onInvalid }: {
-  name: string; unit: string; canAdd: boolean; canRemove: boolean;
-  onApply: (delta: number) => Promise<boolean>; onInvalid: () => void;
-}) {
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const apply = async (sign: 1 | -1) => {
-    const qty = parseQuantity(value);
-    if (qty === null) { onInvalid(); return; }
-    setBusy(true);
-    const ok = await onApply(sign * qty);
-    setBusy(false);
-    if (ok) setValue("");
-  };
-  return (
-    <div className="ml-1 flex items-center gap-1.5 border-l border-border pl-2">
-      <input type="number" min="0" step="any" inputMode="decimal" placeholder="1" value={value} disabled={busy}
-        aria-label={`${name} miktar (${unit})`} onChange={(e) => setValue(e.target.value)}
-        className="w-16 rounded-lg border border-input bg-card px-2 py-1.5 text-xs font-semibold text-foreground disabled:opacity-60" />
-      {canRemove && <button type="button" disabled={busy} aria-label={`${name} miktar kadar düş`} onClick={() => void apply(-1)}
-        className="whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary disabled:opacity-60">Düş</button>}
-      {canAdd && <button type="button" disabled={busy} aria-label={`${name} miktar kadar ekle`} onClick={() => void apply(1)}
-        className="whitespace-nowrap rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground hover:brightness-110 disabled:opacity-60">Ekle</button>}
     </div>
   );
 }

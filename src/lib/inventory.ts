@@ -170,3 +170,34 @@ export function searchProducts<T extends Pick<Product, "code" | "name">>(ps: T[]
   if (!q) return ps;
   return ps.filter((p) => p.code.toLocaleLowerCase("tr-TR").includes(q) || p.name.toLocaleLowerCase("tr-TR").includes(q));
 }
+
+/** Stok giriş/çıkış miktarı: boş, 0, negatif veya sayı olmayan değer reddedilir. */
+export function parseMoveQuantity(raw: string): number | null {
+  const text = raw.trim().replace(",", ".");
+  if (text === "") return null;
+  const n = Number(text);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export interface FefoBatch { id: string; quantity: number; expiry: string | null }
+export interface FefoTake { id: string; take: number; expiry: string | null }
+
+/** SKT'si geçmemiş partilerden, tarihi en yakın olandan başlayarak (FEFO) çıkış planı. */
+export function planFefo(batches: FefoBatch[], qty: number, today = localToday()) {
+  const usableBatches = batches.filter((b) => b.quantity > 0 && (b.expiry === null || b.expiry >= today))
+    .sort((a, b) => (a.expiry ?? "9999-12-31").localeCompare(b.expiry ?? "9999-12-31"));
+  const usable = usableBatches.reduce((s, b) => s + b.quantity, 0);
+  const expired = batches.filter((b) => b.quantity > 0 && b.expiry !== null && b.expiry < today).reduce((s, b) => s + b.quantity, 0);
+  let error: string | null = null;
+  if (!(qty > 0)) error = "Geçerli bir miktar girin (0'dan büyük).";
+  else if (qty > usable) error = expired > 0 && qty <= usable + expired ? `${EXPIRED_STOCK_ERROR} Kullanılabilir stok: ${usable}` : INSUFFICIENT_STOCK_ERROR;
+  const takes: FefoTake[] = [];
+  let left = error ? 0 : qty;
+  for (const b of usableBatches) {
+    if (left <= 0) break;
+    const take = Math.min(b.quantity, left);
+    takes.push({ id: b.id, take, expiry: b.expiry });
+    left -= take;
+  }
+  return { usable, expired, takes, error };
+}

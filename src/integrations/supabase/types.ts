@@ -608,6 +608,25 @@ export type Database = {
         Args: { _note?: string; _warehouse: string }
         Returns: string
       }
+      stock_in: {
+        Args: {
+          _code: string
+          _expiry?: string
+          _note?: string
+          _qty: number
+          _shelf: string
+        }
+        Returns: number
+      }
+      stock_out: {
+        Args: {
+          _code: string
+          _note?: string
+          _qty: number
+          _warehouse: string
+        }
+        Returns: number
+      }
       transfer_stock: {
         Args: {
           _code: string

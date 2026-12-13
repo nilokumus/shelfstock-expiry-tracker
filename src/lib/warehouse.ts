@@ -84,6 +84,17 @@ export async function saveProduct(p: Product, original: Product | null, withPric
   if (!original && p.stock > 0) await adjustStock(p.code, warehouseId, p.stock);
 }
 
+export async function stockIn(code: string, shelfId: string, qty: number, expiry: string | null, note: string): Promise<number> {
+  const { data, error } = await supabase.rpc("stock_in", { _code: code, _shelf: shelfId, _qty: qty, _note: note, ...(expiry ? { _expiry: expiry } : {}) });
+  fail(error);
+  return Number(data);
+}
+export async function stockOut(code: string, warehouseId: string, qty: number, note: string): Promise<number> {
+  const { data, error } = await supabase.rpc("stock_out", { _code: code, _warehouse: warehouseId, _qty: qty, _note: note });
+  fail(error);
+  return Number(data);
+}
+
 export async function transferStock(code: string, fromShelf: string, toShelf: string, qty: number) {
   fail((await supabase.rpc("transfer_stock", { _code: code, _from_shelf: fromShelf, _to_shelf: toShelf, _qty: qty })).error);
 }

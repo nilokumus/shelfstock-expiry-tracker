@@ -100,3 +100,18 @@ describe("ürün arama", () => {
   it("adla Türkçe harf duyarsız bulur", () => expect(searchProducts(ps, "ŞEKER").map((p) => p.code)).toEqual(["PST-SK-002"]));
   it("eşleşme yoksa boş döner", () => expect(searchProducts(ps, "XYZ")).toEqual([]));
 });
+
+import { parseMoveQuantity, planFefo, INSUFFICIENT_STOCK_ERROR as INS, EXPIRED_STOCK_ERROR as EXP } from "@/lib/inventory";
+describe("stok giriş/çıkış", () => {
+  const today = "2026-12-13";
+  const bs = [
+    { id: "eski", quantity: 6, expiry: "2026-12-10" },
+    { id: "gec", quantity: 20, expiry: "2027-01-20" },
+    { id: "yakin", quantity: 5, expiry: "2026-12-20" },
+  ];
+  it("sıfır, negatif ve boş miktar reddedilir", () => expect(["0", "-2", "", "abc"].map(parseMoveQuantity)).toEqual([null, null, null, null]));
+  it("FEFO: en yakın SKT'li partiden düşer, geçmişe dokunmaz", () =>
+    expect(planFefo(bs, 8, today).takes).toEqual([{ id: "yakin", take: 5, expiry: "2026-12-20" }, { id: "gec", take: 3, expiry: "2027-01-20" }]));
+  it("yalnızca SKT'si geçmiş stokla karşılanabilen çıkış SKT uyarısı verir", () => expect(planFefo(bs, 30, today).error).toBe(`${EXP} Kullanılabilir stok: 25`));
+  it("mevcut stoktan fazla çıkış engellenir", () => expect(planFefo(bs, 40, today).error).toBe(INS));
+});
