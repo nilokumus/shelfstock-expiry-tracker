@@ -1,0 +1,82 @@
+{
+  "source": "code-archive (maya-kritik-stok-main.zip, Lovable TanStack Start + Lovable Cloud project)",
+  "capabilities": [
+    {
+      "capability": "code",
+      "source": "src/routes, src/components, src/lib, src/styles.css, src/test",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "schema",
+      "source": "types.ts + one migration (base table migrations not in archive)",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "authorization",
+      "source": "AGENTS.md notes + adjust_stock + PERMISSIONS in inventory.ts (original RLS policies not in archive)",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": "policies rebuilt from documented role rules; original policy SQL was not in the archive"
+    },
+    {
+      "capability": "records",
+      "source": "no record export in archive",
+      "outcome": "migrate",
+      "status": "skipped by user",
+      "next_action": "user chose 'Skip for now' on 2026-12-12; import when they provide an export from the old project"
+    },
+    {
+      "capability": "auth identities",
+      "source": "Supabase Auth email/password; 4 demo accounts referenced in code; no user export",
+      "outcome": "migrate",
+      "status": "skipped by user",
+      "next_action": "user chose 'Skip for now' on 2026-12-12; import when they provide an export from the old project"
+    },
+    {
+      "capability": "uploaded file bytes",
+      "source": "none detected",
+      "outcome": "not applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "external providers",
+      "source": "Google Fonts link only",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "public endpoints / callbacks / webhooks / schedules",
+      "source": "none detected",
+      "outcome": "not applicable",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "secrets",
+      "source": ".env excluded from inspection; only Cloud-generated keys expected",
+      "outcome": "replace with this project's generated Cloud config",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "cutover",
+      "source": "old project keeps its own database",
+      "outcome": "new project uses its own Lovable Cloud database",
+      "status": "skipped by user",
+      "next_action": "user chose 'Skip for now' on 2026-12-12; import when they provide an export from the old project"
+    },
+    {
+      "capability": "verification",
+      "source": "-",
+      "outcome": "-",
+      "status": "verified",
+      "next_action": "build OK, 17 tests pass, browser: sign-in for 4 roles, create/stock/delete, shelf + stock blocks"
+    }
+  ]
+}

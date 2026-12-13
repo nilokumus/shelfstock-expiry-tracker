@@ -1,0 +1,136 @@
+export type Role = "Müdür" | "Depo Sorumlusu" | "Pastane Şefi" | "Stajyer";
+export type ShelfId = "kuru" | "soguk" | "cikolata";
+export type Status = "Yeterli" | "Kritik" | "Tükendi";
+
+export interface Product {
+  code: string;
+  name: string;
+  category: string;
+  shelf: ShelfId;
+  stock: number;
+  threshold: number;
+  unit: string;
+  /** "" = tarihsiz ürün (ambalaj vb.) */
+  expiry: string;
+  price: number;
+}
+
+export const SHELVES: { id: ShelfId; name: string; desc: string }[] = [
+  { id: "kuru", name: "Kuru Gıda Rafı", desc: "Un, şeker, maya" },
+  { id: "soguk", name: "Soğuk Hava Deposu", desc: "Süt, krema, tereyağı" },
+  { id: "cikolata", name: "Çikolata & Sos Bölümü", desc: "Kuvertür, sos, kakao" },
+];
+
+export const INITIAL_PRODUCTS: Product[] = [
+  { code: "PST-UN-001", name: "Pastacılık Unu", category: "Un", shelf: "kuru", stock: 8, threshold: 25, unit: "kg", expiry: "2027-05-12", price: 32 },
+  { code: "PST-SK-002", name: "Toz Şeker", category: "Şeker", shelf: "kuru", stock: 60, threshold: 20, unit: "kg", expiry: "2028-01-01", price: 38 },
+  { code: "PST-MY-003", name: "Yaş Maya", category: "Maya", shelf: "kuru", stock: 2, threshold: 5, unit: "kg", expiry: "2026-12-20", price: 95 },
+  { code: "PST-SK-004", name: "Pudra Şekeri", category: "Şeker", shelf: "kuru", stock: 18, threshold: 10, unit: "kg", expiry: "2027-09-30", price: 55 },
+  { code: "PST-NS-005", name: "Mısır Nişastası", category: "Nişasta", shelf: "kuru", stock: 0, threshold: 4, unit: "kg", expiry: "2027-03-15", price: 48 },
+  { code: "PST-SU-006", name: "Günlük Süt", category: "Süt Ürünü", shelf: "soguk", stock: 12, threshold: 30, unit: "L", expiry: "2026-12-10", price: 34 },
+  { code: "PST-KR-007", name: "%35 Krema", category: "Süt Ürünü", shelf: "soguk", stock: 4, threshold: 15, unit: "L", expiry: "2026-12-18", price: 140 },
+  { code: "PST-TY-008", name: "Tereyağı (82% Yağ)", category: "Süt Ürünü", shelf: "soguk", stock: 22, threshold: 10, unit: "kg", expiry: "2027-02-01", price: 420 },
+  { code: "PST-YM-009", name: "Yumurta", category: "Yumurta", shelf: "soguk", stock: 360, threshold: 120, unit: "adet", expiry: "2026-12-22", price: 4.5 },
+  { code: "PST-MS-010", name: "Mascarpone", category: "Peynir", shelf: "soguk", stock: 6, threshold: 4, unit: "kg", expiry: "2026-12-28", price: 520 },
+  { code: "PST-CK-011", name: "Bitter Kuvertür", category: "Çikolata", shelf: "cikolata", stock: 3, threshold: 10, unit: "kg", expiry: "2027-08-01", price: 610 },
+  { code: "PST-CK-012", name: "Sütlü Kuvertür", category: "Çikolata", shelf: "cikolata", stock: 14, threshold: 8, unit: "kg", expiry: "2027-07-15", price: 560 },
+  { code: "PST-KK-013", name: "Kakao Tozu", category: "Kakao", shelf: "cikolata", stock: 9, threshold: 5, unit: "kg", expiry: "2027-11-20", price: 380 },
+  { code: "PST-SS-014", name: "Karamel Sos", category: "Sos", shelf: "cikolata", stock: 0, threshold: 3, unit: "L", expiry: "2027-04-10", price: 210 },
+  { code: "PST-SS-015", name: "Frambuaz Püresi", category: "Sos", shelf: "cikolata", stock: 7, threshold: 4, unit: "kg", expiry: "2027-01-25", price: 290 },
+];
+
+export function getStatus(p: Pick<Product, "stock" | "threshold">): Status {
+  if (p.stock <= 0) return "Tükendi";
+  if (p.stock < p.threshold) return "Kritik";
+  return "Yeterli";
+}
+
+export const INSUFFICIENT_STOCK_ERROR = "Yetersiz stok! Mevcut miktardan fazla çıkış yapılamaz.";
+export const EXPIRED_STOCK_ERROR = "SKT'si geçmiş ürünün çıkışı yapılamaz!";
+export const SHELF_MISMATCH_ERROR = "Depo uyumsuzluğu! Bu ürün seçilen depoda saklanamaz.";
+
+function localToday(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+/** Negatif delta stok çıkışıdır; tarihsiz ve bugün SKT'si dolan ürünler çıkılabilir. */
+export function getStockChangeError(
+  p: Pick<Product, "stock" | "expiry">,
+  delta: number,
+  today = localToday(),
+): string | null {
+  if (delta >= 0) return null;
+  if (p.expiry && p.expiry < today) return EXPIRED_STOCK_ERROR;
+  if (p.stock + delta < 0) return INSUFFICIENT_STOCK_ERROR;
+  return null;
+}
+
+/** Toplu giriş/çıkış kutusu: boş = 1; 0, negatif veya sayı olmayan değer geçersizdir (null). */
+export function parseQuantity(raw: string): number | null {
+  const text = raw.trim().replace(",", ".");
+  if (text === "") return 1;
+  const n = Number(text);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export function getShelfMismatchError(category: string, shelf: ShelfId): string | null {
+  const required = CATEGORY_SHELF[category];
+  return required && required !== shelf ? SHELF_MISMATCH_ERROR : null;
+}
+
+export interface Permissions {
+  seeFinance: boolean;
+  addStock: boolean;
+  removeStock: boolean;
+  addProduct: boolean;
+  editProduct: boolean;
+  deleteProduct: boolean;
+  orderCritical: boolean;
+  manageStaff: boolean;
+}
+
+const NONE: Permissions = { seeFinance: false, addStock: false, removeStock: false, addProduct: false, editProduct: false, deleteProduct: false, orderCritical: false, manageStaff: false };
+
+export const PERMISSIONS: Record<Role, Permissions> = {
+  "Müdür": { seeFinance: true, addStock: true, removeStock: true, addProduct: true, editProduct: true, deleteProduct: true, orderCritical: true, manageStaff: true },
+  "Depo Sorumlusu": { ...NONE, addStock: true, addProduct: true, orderCritical: true },
+  "Pastane Şefi": { ...NONE, removeStock: true },
+  "Stajyer": NONE,
+};
+
+export const can = (r: Role) => PERMISSIONS[r];
+export const canSeeFinance = (r: Role) => PERMISSIONS[r].seeFinance;
+
+export const CATEGORIES = ["Un", "Şeker", "Maya", "Nişasta", "Süt Ürünü", "Yumurta", "Peynir", "Çikolata", "Kakao", "Sos", "Ambalaj"] as const;
+export const UNITS = ["kg", "Litre", "Paket"] as const;
+export const CATEGORY_SHELF: Record<string, ShelfId> = {
+  "Un": "kuru", "Şeker": "kuru", "Maya": "kuru", "Nişasta": "kuru", "Kuru Gıda": "kuru",
+  "Süt Ürünü": "soguk", "Yumurta": "soguk", "Peynir": "soguk", "Soğuk Zincir": "soguk",
+  "Çikolata": "cikolata", "Kakao": "cikolata", "Sos": "cikolata", "Çikolata & Sos": "cikolata",
+};
+
+export function totalValue(ps: Product[]): number {
+  return ps.reduce((s, p) => s + p.stock * p.price, 0);
+}
+
+export function averagePrice(ps: Product[]): number {
+  return ps.length === 0 ? 0 : ps.reduce((s, p) => s + p.price, 0) / ps.length;
+}
+
+export function criticalProducts(ps: Product[]): Product[] {
+  return ps.filter((p) => getStatus(p) !== "Yeterli");
+}
+
+export interface StaffUser { id: string; name: string; email: string; role: Role }
+
+/** Demo hesapları (Supabase'de kayıtlı, şifre: demo123) */
+export const DEMO_ACCOUNTS: Record<Role, string> = {
+  "Müdür": "mudur@pastane.demo",
+  "Depo Sorumlusu": "depo@pastane.demo",
+  "Pastane Şefi": "sef@pastane.demo",
+  "Stajyer": "stajyer@pastane.demo",
+};
+export const DEMO_PASSWORD = "demo123";
+
+

@@ -1,0 +1,86 @@
+import { describe, it, expect } from "vitest";
+import {
+  getStatus, canSeeFinance, can, getStockChangeError, getShelfMismatchError,
+  INSUFFICIENT_STOCK_ERROR, EXPIRED_STOCK_ERROR, SHELF_MISMATCH_ERROR,
+} from "../lib/inventory";
+
+describe("stok kuralları", () => {
+  it("durum", () => {
+    expect(getStatus({ stock: 0, threshold: 5 })).toBe("Tükendi");
+    expect(getStatus({ stock: 4, threshold: 5 })).toBe("Kritik");
+    expect(getStatus({ stock: 5, threshold: 5 })).toBe("Yeterli");
+  });
+  it("roller", () => {
+    expect(canSeeFinance("Müdür")).toBe(true);
+    expect(canSeeFinance("Pastane Şefi")).toBe(false);
+  });
+  it("Müdür her şeyi yapar", () => expect(Object.values(can("Müdür")).every(Boolean)).toBe(true));
+  it("Depo Sorumlusu: stok ekler, ürün ekler, sipariş verir; fiyat görmez, silemez, stok düşemez", () => {
+    const p = can("Depo Sorumlusu");
+    expect([p.addStock, p.addProduct, p.orderCritical]).toEqual([true, true, true]);
+    expect([p.seeFinance, p.deleteProduct, p.removeStock, p.manageStaff]).toEqual([false, false, false, false]);
+  });
+  it("Pastane Şefi yalnızca stok düşer", () => {
+    const p = can("Pastane Şefi");
+    expect(Object.entries(p).filter(([, v]) => v).map(([k]) => k)).toEqual(["removeStock"]);
+  });
+  it("Stajyer hiçbir işlem yapamaz", () => expect(Object.values(can("Stajyer")).some(Boolean)).toBe(false));
+});
+
+import { averagePrice, totalValue, criticalProducts, parseQuantity } from "@/lib/inventory";
+describe("toplu stok giriş-çıkış", () => {
+  it("boş kutu 1, yazılan rakam kendisi sayılır", () => {
+    expect(parseQuantity("")).toBe(1);
+    expect(parseQuantity("25")).toBe(25);
+    expect(parseQuantity("2,5")).toBe(2.5);
+  });
+  it("0, negatif ve sayı olmayan miktar geçersizdir", () => {
+    for (const raw of ["0", "-5", "abc"]) expect(parseQuantity(raw)).toBeNull();
+  });
+  it("25 birimlik çıkış: yeterli stokta geçer, yetersizde ve SKT'si geçmişte durur, tarihsizde geçer", () => {
+    expect(getStockChangeError({ stock: 25, expiry: "2027-01-01" }, -25, "2026-12-12")).toBeNull();
+    expect(getStockChangeError({ stock: 24, expiry: "2027-01-01" }, -25, "2026-12-12")).toBe(INSUFFICIENT_STOCK_ERROR);
+    expect(getStockChangeError({ stock: 100, expiry: "2026-12-11" }, -25, "2026-12-12")).toBe(EXPIRED_STOCK_ERROR);
+    expect(getStockChangeError({ stock: 100, expiry: "" }, -25, "2026-12-12")).toBeNull();
+  });
+});
+describe("stok çıkışı ve raf engelleri", () => {
+  it("mevcut miktardan fazla çıkışı aynen belirtilen uyarıyla durdurur", () => {
+    expect(getStockChangeError({ stock: 2, expiry: "2027-01-01" }, -3, "2026-12-12")).toBe(INSUFFICIENT_STOCK_ERROR);
+    expect(getStockChangeError({ stock: 2, expiry: "2027-01-01" }, -2, "2026-12-12")).toBeNull();
+  });
+  it("SKT'si geçmiş ürünün çıkışını aynen belirtilen uyarıyla durdurur", () => {
+    expect(getStockChangeError({ stock: 10, expiry: "2026-12-11" }, -1, "2026-12-12")).toBe(EXPIRED_STOCK_ERROR);
+  });
+  it("tarihsiz ve SKT'si bugün dolan ürünlerin yeterli çıkışına izin verir", () => {
+    expect(getStockChangeError({ stock: 10, expiry: "" }, -1, "2026-12-12")).toBeNull();
+    expect(getStockChangeError({ stock: 10, expiry: "2026-12-12" }, -1, "2026-12-12")).toBeNull();
+  });
+  it("soğuk zincir ürünlerinde yanlış rafı durdurur", () => {
+    for (const category of ["Süt Ürünü", "Yumurta", "Peynir"]) {
+      expect(getShelfMismatchError(category, "kuru")).toBe(SHELF_MISMATCH_ERROR);
+      expect(getShelfMismatchError(category, "soguk")).toBeNull();
+    }
+  });
+  it("çikolata grubunda yanlış rafı durdurur", () => {
+    for (const category of ["Çikolata", "Kakao", "Sos"]) {
+      expect(getShelfMismatchError(category, "soguk")).toBe(SHELF_MISMATCH_ERROR);
+      expect(getShelfMismatchError(category, "cikolata")).toBeNull();
+    }
+  });
+  it("kuru gıda grubunda yanlış rafı durdurur", () => {
+    for (const category of ["Un", "Şeker", "Maya", "Nişasta"]) {
+      expect(getShelfMismatchError(category, "cikolata")).toBe(SHELF_MISMATCH_ERROR);
+      expect(getShelfMismatchError(category, "kuru")).toBeNull();
+    }
+  });
+});
+
+describe("depo özetleri", () => {
+  const a = { code: "A", name: "A", category: "Kuru Gıda", shelf: "kuru" as const, stock: 2, threshold: 5, unit: "kg", expiry: "2027-01-01", price: 10 };
+  const b = { ...a, code: "B", stock: 10, price: 30 };
+  it("toplam değer stok × fiyat toplamıdır", () => expect(totalValue([a, b])).toBe(320));
+  it("ortalama birim fiyat", () => expect(averagePrice([a, b])).toBe(20));
+  it("boş depoda ortalama 0", () => expect(averagePrice([])).toBe(0));
+  it("eşik altı ürün kritik listesindedir", () => expect(criticalProducts([a, b]).map((p) => p.code)).toEqual(["A"]));
+});
