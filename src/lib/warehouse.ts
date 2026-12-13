@@ -26,7 +26,7 @@ export async function loadStaff(): Promise<StaffUser[]> {
 }
 
 export interface Warehouse { id: string; name: string }
-export interface Shelf { id: string; warehouse_id: string; zone: string }
+export interface Shelf { id: string; warehouse_id: string; zone: string; name: string }
 
 /** RLS yalnızca kullanıcının yetkili olduğu depoları döndürür (Müdür: hepsi). */
 export async function loadWarehouses(): Promise<Warehouse[]> {
@@ -36,7 +36,7 @@ export async function loadWarehouses(): Promise<Warehouse[]> {
 }
 
 export async function loadShelves(): Promise<Shelf[]> {
-  const { data, error } = await supabase.from("shelves").select("id, warehouse_id, zone");
+  const { data, error } = await supabase.from("shelves").select("id, warehouse_id, zone, name");
   fail(error);
   return data ?? [];
 }
@@ -55,6 +55,14 @@ export async function loadProducts(warehouseId: string): Promise<Product[]> {
     code: r.code, name: r.name, category: r.category, shelf: r.shelf as ShelfId, unit: r.unit,
     stock: stockOf.get(r.code) ?? 0, totalStock: Number(r.stock), threshold: Number(r.threshold), expiry: r.expiry ?? "", price: priceOf.get(r.code) ?? 0,
   }));
+}
+
+export interface Batch { id: string; product_code: string; shelf_id: string; lot_no: string | null; quantity: number; expiry: string | null }
+/** RLS yalnızca yetkili depolardaki partileri döndürür. */
+export async function loadBatches(): Promise<Batch[]> {
+  const { data, error } = await supabase.from("batches").select("id, product_code, shelf_id, lot_no, quantity, expiry").gt("quantity", 0).order("expiry", { nullsFirst: false });
+  fail(error);
+  return (data ?? []).map((b) => ({ ...b, quantity: Number(b.quantity) }));
 }
 
 export async function adjustStock(code: string, warehouseId: string, delta: number): Promise<number> {

@@ -2,14 +2,16 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import * as db from "@/lib/warehouse";
-import { AlertTriangle, Minus, Plus, Package, Snowflake, Wheat, CakeSlice, ShieldCheck, Wallet, Coins, Check, Pencil, Trash2, Trash, LogOut, Users, Warehouse as WarehouseIcon } from "lucide-react";
+import { AlertTriangle, Minus, Plus, Package, Snowflake, Wheat, CakeSlice, ShieldCheck, Wallet, Coins, Check, Pencil, Trash2, Trash, LogOut, Users, Warehouse as WarehouseIcon, Search, Info } from "lucide-react";
 import {
-  SHELVES, getStatus, getStockChangeError, parseQuantity, can, pickWarehouse, type StaffUser, totalValue as sumValue, averagePrice, criticalProducts,
+  SHELVES, getStatus, getStockChangeError, parseQuantity, can, pickWarehouse, searchProducts, PRODUCT_NOT_FOUND, type StaffUser, totalValue as sumValue, averagePrice, criticalProducts,
   type Product, type Role, type ShelfId, type Status,
 } from "@/lib/inventory";
 import { ProductDialog } from "@/components/ProductDialog";
 import { LoginScreen } from "@/components/LoginScreen";
 import { StockOperations } from "@/components/StockOperations";
+import { ProductStockDetails } from "@/components/ProductStockDetails";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { showInventoryAlert } from "@/lib/inventory-alerts";
 
 const ROLES: Role[] = ["Müdür", "Depo Sorumlusu", "Pastane Şefi", "Stajyer"];
@@ -63,8 +65,13 @@ function Index() {
     setUsers(us); setShelves(sh); setWarehouses(whs);
     setWarehouseIdState((cur) => pickWarehouse(whs.map((w) => w.id), cur ?? sessionStorage.getItem("depo")));
   }, []);
+  const [batches, setBatches] = useState<db.Batch[]>([]);
+  const [query, setQuery] = useState("");
+  const [detail, setDetail] = useState<Product | null>(null);
   const reloadProducts = useCallback(async () => {
-    if (warehouseId) setProducts(await db.loadProducts(warehouseId));
+    if (!warehouseId) return;
+    const [ps, bs] = await Promise.all([db.loadProducts(warehouseId), db.loadBatches()]);
+    setProducts(ps); setBatches(bs);
   }, [warehouseId]);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setUserId(data.session?.user.id ?? null); setAuthReady(true); });
@@ -86,7 +93,8 @@ function Index() {
   const anyRowAction = perm.addStock || perm.removeStock || perm.editProduct || perm.deleteProduct;
   const [dialog, setDialog] = useState<{ open: boolean; edit: Product | null }>({ open: false, edit: null });
   const critical = criticalProducts(products);
-  const visible = raf ? products.filter((p) => p.shelf === raf) : products;
+  const visible = searchProducts(raf ? products.filter((p) => p.shelf === raf) : products, query);
+  const notFound = query.trim() !== "" && visible.length === 0;
   const totalValue = sumValue(products);
   const saveProduct = (np: Product) => {
     const old = dialog.edit;
@@ -108,7 +116,7 @@ function Index() {
     const product = products.find((p) => p.code === code);
     const message = product ? getStockChangeError(product, d) : "Ürün bulunamadı.";
     if (message) { reportError(message); return false; }
-    return run(async () => { if (!warehouseId) return; const stock = await db.adjustStock(code, warehouseId, d); setProducts((ps) => ps.map((p) => (p.code === code ? { ...p, stock } : p))); });
+    return run(async () => { if (!warehouseId) return; await db.adjustStock(code, warehouseId, d); await reloadProducts(); });
   };
   const setShelf = (id: ShelfId) => navigate({ to: ".", search: raf === id ? {} : { raf: id } });
 
@@ -144,6 +152,20 @@ function Index() {
     );
   }
   const currentWarehouse = warehouses.find((w) => w.id === warehouseId);
+  const rowActions = (p: Product) => (
+                        <div className="flex items-center gap-1.5">
+                          {perm.removeStock && <button aria-label={`${p.name} stok düş`} onClick={() => void change(p.code, -1)}
+                            className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary"><Minus className="size-3.5" />Stok Düş</button>}
+                          {perm.addStock && <button aria-label={`${p.name} stok ekle`} onClick={() => void change(p.code, 1)}
+                            className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground hover:brightness-110"><Plus className="size-3.5" />Stok Ekle</button>}
+                          {(perm.addStock || perm.removeStock) && <QuickQuantity name={p.name} unit={p.unit} canAdd={perm.addStock} canRemove={perm.removeStock}
+                            onApply={(delta) => change(p.code, delta)} onInvalid={() => reportError("Geçerli bir miktar girin (0'dan büyük).")} />}
+                          {perm.editProduct && <button aria-label={`${p.name} düzenle`} title="Düzenle" onClick={() => setDialog({ open: true, edit: p })}
+                            className="grid size-8 place-items-center rounded-lg text-primary hover:bg-secondary"><Pencil className="size-4" /></button>}
+                          {perm.deleteProduct && <button aria-label={`${p.name} sil`} title="Sil" onClick={() => removeProduct(p)}
+                            className="grid size-8 place-items-center rounded-lg text-primary hover:bg-secondary"><Trash2 className="size-4" /></button>}
+                        </div>
+  );
 
   return (
     <div className="min-h-screen bg-background font-sans">
@@ -280,7 +302,34 @@ function Index() {
               </button>}
             </div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="border-b border-border px-5 py-3">
+            <label className="relative block">
+              <span className="sr-only">Ürün ara</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ürün kodu veya adıyla ara…"
+                className="w-full rounded-lg border border-input bg-card py-2.5 pl-9 pr-3 text-sm text-foreground" />
+            </label>
+            {notFound && <p role="alert" className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-bold text-destructive">{PRODUCT_NOT_FOUND}</p>}
+          </div>
+          {/* Telefon: kart görünümü */}
+          <ul className="divide-y divide-border md:hidden">
+            {visible.length === 0 && !notFound && <li className="px-5 py-10 text-center text-sm text-muted-foreground">Henüz ürün yok.</li>}
+            {visible.map((p) => (
+              <li key={p.code} className="grid gap-3 px-5 py-4">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-foreground">{p.name}</p>
+                    <p className="truncate font-mono text-xs text-muted-foreground">{p.code} · {p.category}</p>
+                  </div>
+                  <StatusBadge s={getStatus(p)} />
+                </div>
+                <p className="text-sm text-foreground">Bu depoda: <b>{p.stock} {p.unit}</b>{finance && <span className="text-muted-foreground"> · {tl(p.price)}</span>}</p>
+                <ProductStockDetails product={p} batches={batches} shelves={shelves} warehouses={warehouses} />
+                {anyRowAction && <div className="overflow-x-auto">{rowActions(p)}</div>}
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
@@ -288,7 +337,7 @@ function Index() {
                 </tr>
               </thead>
               <tbody>
-                {visible.length === 0 && (
+                {visible.length === 0 && !notFound && (
                   <tr><td colSpan={7 + (finance ? 1 : 0) + (anyRowAction ? 1 : 0)} className="px-4 py-10 text-center text-muted-foreground">Henüz ürün yok. "Yeni Ürün Ekle" ile kendi ürünlerinizi ekleyin.</td></tr>
                 )}
                 {visible.map((p) => {
@@ -296,7 +345,9 @@ function Index() {
                   return (
                     <tr key={p.code} className="border-t border-border hover:bg-muted/50">
                       <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{p.code}</td>
-                      <td className="px-4 py-3 font-semibold text-foreground">{p.name}</td>
+                      <td className="px-4 py-3 font-semibold text-foreground">
+                        <button onClick={() => setDetail(p)} className="flex items-center gap-1.5 text-left hover:text-primary hover:underline" aria-label={`${p.name} detay`}>{p.name}<Info className="size-3.5 shrink-0 text-muted-foreground" /></button>
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground">{p.category}</td>
                       <td className="px-4 py-3 font-semibold text-foreground">{p.stock} {p.unit}</td>
                       <td className="px-4 py-3 text-muted-foreground">{p.threshold} {p.unit}</td>
@@ -304,18 +355,7 @@ function Index() {
                       {finance && <td className="px-4 py-3 text-foreground">{tl(p.price)}</td>}
                       <td className="px-4 py-3"><StatusBadge s={st} /></td>
                       {anyRowAction && <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5">
-                          {perm.removeStock && <button aria-label={`${p.name} stok düş`} onClick={() => void change(p.code, -1)}
-                            className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary"><Minus className="size-3.5" />Stok Düş</button>}
-                          {perm.addStock && <button aria-label={`${p.name} stok ekle`} onClick={() => void change(p.code, 1)}
-                            className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground hover:brightness-110"><Plus className="size-3.5" />Stok Ekle</button>}
-                          {(perm.addStock || perm.removeStock) && <QuickQuantity name={p.name} unit={p.unit} canAdd={perm.addStock} canRemove={perm.removeStock}
-                            onApply={(delta) => change(p.code, delta)} onInvalid={() => reportError("Geçerli bir miktar girin (0'dan büyük).")} />}
-                          {perm.editProduct && <button aria-label={`${p.name} düzenle`} title="Düzenle" onClick={() => setDialog({ open: true, edit: p })}
-                            className="grid size-8 place-items-center rounded-lg text-primary hover:bg-secondary"><Pencil className="size-4" /></button>}
-                          {perm.deleteProduct && <button aria-label={`${p.name} sil`} title="Sil" onClick={() => removeProduct(p)}
-                            className="grid size-8 place-items-center rounded-lg text-primary hover:bg-secondary"><Trash2 className="size-4" /></button>}
-                        </div>
+                        {rowActions(p)}
                       </td>}
                     </tr>
                   );
@@ -324,6 +364,15 @@ function Index() {
             </table>
           </div>
         </section>
+        <Dialog open={detail !== null} onOpenChange={(o) => { if (!o) setDetail(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{detail?.name}</DialogTitle>
+              <DialogDescription>{detail?.code} · {detail?.category}</DialogDescription>
+            </DialogHeader>
+            {detail && <ProductStockDetails product={detail} batches={batches} shelves={shelves} warehouses={warehouses} />}
+          </DialogContent>
+        </Dialog>
         <StockOperations perm={perm} userId={user.id} warehouseId={warehouseId} warehouses={warehouses} shelves={shelves}
           products={products} users={users} onChanged={() => void run(reloadProducts)} run={run} />
         {perm.manageStaff && (

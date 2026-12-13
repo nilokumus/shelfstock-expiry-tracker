@@ -92,3 +92,11 @@ describe("giriş ve depo seçimi", () => {
   it("birden fazla depoda seçim gerekir", () => expect(pickWarehouse(["a", "b"], null)).toBeNull());
   it("geçerli kayıtlı seçim korunur, yetkisizi atılır", () => { expect(pickWarehouse(["a", "b"], "b")).toBe("b"); expect(pickWarehouse(["a", "b"], "c")).toBeNull(); });
 });
+
+import { searchProducts } from "@/lib/inventory";
+describe("ürün arama", () => {
+  const ps = [{ code: "PST-UN-001", name: "Pastacılık Unu" }, { code: "PST-SK-002", name: "Toz Şeker" }];
+  it("kodla bulur", () => expect(searchProducts(ps, "sk-002").map((p) => p.code)).toEqual(["PST-SK-002"]));
+  it("adla Türkçe harf duyarsız bulur", () => expect(searchProducts(ps, "ŞEKER").map((p) => p.code)).toEqual(["PST-SK-002"]));
+  it("eşleşme yoksa boş döner", () => expect(searchProducts(ps, "XYZ")).toEqual([]));
+});

@@ -140,7 +140,7 @@ export const DEMO_ACCOUNTS: Record<Role, string> = {
   "Pastane Şefi": "sef@pastane.demo",
   "Stajyer": "stajyer@pastane.demo",
 };
-export const DEMO_PASSWORD = "Pastane-Demo-2026";
+export const DEMO_PASSWORD = "pastane2026";
 
 
 
@@ -160,4 +160,13 @@ export function loginErrorMessage(err: { code?: string | undefined; message?: st
 export function pickWarehouse(allowed: string[], saved: string | null): string | null {
   if (allowed.length === 1) return allowed[0] ?? null;
   return saved && allowed.includes(saved) ? saved : null;
+}
+
+export const PRODUCT_NOT_FOUND = "Ürün bulunamadı, kodu kontrol edin";
+
+/** Ürün kodu veya adında anlık arama (Türkçe büyük/küçük harf duyarsız). */
+export function searchProducts<T extends Pick<Product, "code" | "name">>(ps: T[], query: string): T[] {
+  const q = query.trim().toLocaleLowerCase("tr-TR");
+  if (!q) return ps;
+  return ps.filter((p) => p.code.toLocaleLowerCase("tr-TR").includes(q) || p.name.toLocaleLowerCase("tr-TR").includes(q));
 }
