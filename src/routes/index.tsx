@@ -2,13 +2,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import * as db from "@/lib/warehouse";
-import { AlertTriangle, Minus, Plus, Package, Snowflake, Wheat, CakeSlice, ShieldCheck, Wallet, Coins, Check, Pencil, Trash2, Trash, LogOut, Users } from "lucide-react";
+import { AlertTriangle, Minus, Plus, Package, Snowflake, Wheat, CakeSlice, ShieldCheck, Wallet, Coins, Check, Pencil, Trash2, Trash, LogOut, Users, Warehouse as WarehouseIcon } from "lucide-react";
 import {
-  SHELVES, getStatus, getStockChangeError, parseQuantity, can, type StaffUser, totalValue as sumValue, averagePrice, criticalProducts,
+  SHELVES, getStatus, getStockChangeError, parseQuantity, can, pickWarehouse, type StaffUser, totalValue as sumValue, averagePrice, criticalProducts,
   type Product, type Role, type ShelfId, type Status,
 } from "@/lib/inventory";
 import { ProductDialog } from "@/components/ProductDialog";
 import { LoginScreen } from "@/components/LoginScreen";
+import { StockOperations } from "@/components/StockOperations";
 import { showInventoryAlert } from "@/lib/inventory-alerts";
 
 const ROLES: Role[] = ["Müdür", "Depo Sorumlusu", "Pastane Şefi", "Stajyer"];
@@ -50,10 +51,21 @@ function Index() {
     setError("");
     try { await fn(); return true; } catch (e) { reportError(e instanceof Error ? e.message : "İşlem başarısız oldu."); return false; }
   };
+  const [warehouses, setWarehouses] = useState<db.Warehouse[] | null>(null);
+  const [shelves, setShelves] = useState<db.Shelf[]>([]);
+  const [warehouseId, setWarehouseIdState] = useState<string | null>(null);
+  const setWarehouseId = (id: string | null) => {
+    setWarehouseIdState(id);
+    if (id) sessionStorage.setItem("depo", id); else sessionStorage.removeItem("depo");
+  };
   const reload = useCallback(async () => {
-    const [ps, us] = await Promise.all([db.loadProducts(), db.loadStaff()]);
-    setProducts(ps); setUsers(us);
+    const [us, whs, sh] = await Promise.all([db.loadStaff(), db.loadWarehouses(), db.loadShelves()]);
+    setUsers(us); setShelves(sh); setWarehouses(whs);
+    setWarehouseIdState((cur) => pickWarehouse(whs.map((w) => w.id), cur ?? sessionStorage.getItem("depo")));
   }, []);
+  const reloadProducts = useCallback(async () => {
+    if (warehouseId) setProducts(await db.loadProducts(warehouseId));
+  }, [warehouseId]);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setUserId(data.session?.user.id ?? null); setAuthReady(true); });
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
@@ -62,9 +74,10 @@ function Index() {
     return () => sub.subscription.unsubscribe();
   }, []);
   useEffect(() => {
-    if (!userId) { setProducts([]); setUsers([]); return; }
+    if (!userId) { setProducts([]); setUsers([]); setWarehouses(null); setWarehouseIdState(null); return; }
     void run(reload);
   }, [userId, reload]);
+  useEffect(() => { setProducts([]); void run(reloadProducts); }, [reloadProducts]);
   const [ordered, setOrdered] = useState<Set<string>>(new Set());
 
   const user = users.find((u) => u.id === userId);
@@ -78,9 +91,10 @@ function Index() {
   const saveProduct = (np: Product) => {
     const old = dialog.edit;
     void run(async () => {
-      await db.saveProduct(np, old?.code ?? null, finance);
+      if (!warehouseId) return;
+      await db.saveProduct(np, old, finance, warehouseId);
       setDialog({ open: false, edit: null });
-      setProducts(await db.loadProducts());
+      await reloadProducts();
     });
   };
   const removeProduct = (p: Product) => {
@@ -94,7 +108,7 @@ function Index() {
     const product = products.find((p) => p.code === code);
     const message = product ? getStockChangeError(product, d) : "Ürün bulunamadı.";
     if (message) { reportError(message); return false; }
-    return run(async () => { const stock = await db.adjustStock(code, d); setProducts((ps) => ps.map((p) => (p.code === code ? { ...p, stock } : p))); });
+    return run(async () => { if (!warehouseId) return; const stock = await db.adjustStock(code, warehouseId, d); setProducts((ps) => ps.map((p) => (p.code === code ? { ...p, stock } : p))); });
   };
   const setShelf = (id: ShelfId) => navigate({ to: ".", search: raf === id ? {} : { raf: id } });
 
@@ -102,6 +116,34 @@ function Index() {
     return <div className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">Yükleniyor…</div>;
   }
   if (!user) return <LoginScreen />;
+  const signOut = () => { setDialog({ open: false, edit: null }); sessionStorage.removeItem("depo"); void supabase.auth.signOut(); };
+  if (!warehouses) {
+    return <div className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">{error || "Yükleniyor…"}</div>;
+  }
+  if (!warehouseId) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-linear-to-b from-secondary to-background px-4 font-sans">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 shadow-lg">
+          <h1 className="font-display text-2xl font-bold text-foreground">Depo Seçin</h1>
+          <p className="mb-5 text-sm text-muted-foreground">Merhaba {user.name}, çalışmak istediğiniz depoyu seçin.</p>
+          {warehouses.length === 0 ? (
+            <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">Henüz hiçbir depoya yetkiniz yok. Müdürünüzle görüşün.</p>
+          ) : (
+            <div className="grid gap-2">
+              {warehouses.map((w) => (
+                <button key={w.id} onClick={() => setWarehouseId(w.id)}
+                  className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left font-semibold text-foreground hover:bg-secondary">
+                  <WarehouseIcon className="size-5 text-primary" />{w.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <button onClick={signOut} className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-foreground"><LogOut className="size-4" />Çıkış Yap</button>
+        </div>
+      </div>
+    );
+  }
+  const currentWarehouse = warehouses.find((w) => w.id === warehouseId);
 
   return (
     <div className="min-h-screen bg-background font-sans">
@@ -119,13 +161,21 @@ function Index() {
             className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground hover:brightness-110">
             <Plus className="size-4" />Yeni Ürün Ekle
           </button>}
+          {warehouses.length > 1 ? (
+            <select aria-label="Depo" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}
+              className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground">
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          ) : (
+            <span className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground"><WarehouseIcon className="size-4 text-primary" />{currentWarehouse?.name}</span>
+          )}
           <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-1.5">
             <div className="text-right leading-tight">
               <p className="text-sm font-semibold text-foreground">{user.name}</p>
               <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground"><ShieldCheck className="size-3" />{user.role}</span>
             </div>
           </div>
-          <button onClick={() => { setDialog({ open: false, edit: null }); void supabase.auth.signOut(); }}
+          <button onClick={signOut}
             className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground hover:bg-secondary">
             <LogOut className="size-4" />Çıkış Yap
           </button>
@@ -138,7 +188,7 @@ function Index() {
       <main className="mx-auto max-w-7xl space-y-8 px-6 py-8">
         {error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-bold text-destructive">{error}</p>}
         {/* Kritik stok paneli */}
-        <section className="overflow-hidden rounded-2xl border-2 border-destructive/40 bg-destructive/5">
+        {perm.seeCritical && <section className="overflow-hidden rounded-2xl border-2 border-destructive/40 bg-destructive/5">
           <div className="flex items-center gap-3 bg-destructive px-5 py-3 text-destructive-foreground">
             <AlertTriangle className="size-5 animate-pulse" />
             <h2 className="font-bold tracking-wide">DİKKAT: KRİTİK STOK UYARISI</h2>
@@ -170,7 +220,7 @@ function Index() {
               })}
             </ul>
           )}
-        </section>
+        </section>}
 
         {/* Finans kartları */}
         {finance && (
@@ -274,11 +324,14 @@ function Index() {
             </table>
           </div>
         </section>
+        <StockOperations perm={perm} userId={user.id} warehouseId={warehouseId} warehouses={warehouses} shelves={shelves}
+          products={products} users={users} onChanged={() => void run(reloadProducts)} run={run} />
         {perm.manageStaff && (
           <section className="overflow-hidden rounded-2xl border border-border bg-card">
             <div className="flex items-center gap-2 border-b border-border px-5 py-3">
               <Users className="size-5 text-primary" />
               <h2 className="font-display text-xl font-bold text-foreground">Personel Yetkilendirme</h2>
+              <span className="text-sm text-muted-foreground">Rol ve depo yetkileri</span>
             </div>
             <ul className="divide-y divide-border">
               {users.map((u) => (
@@ -286,6 +339,15 @@ function Index() {
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-foreground">{u.name}{u.id === user.id && <span className="ml-2 text-xs font-medium text-muted-foreground">(siz)</span>}</p>
                     <p className="truncate text-xs text-muted-foreground">{u.email}</p>
+                  </div>
+                  <div className="col-span-2 row-start-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
+                    {u.role === "Müdür" ? <span>Tüm depolara yetkili</span> : warehouses.map((w) => (
+                      <label key={w.id} className="flex items-center gap-1.5 font-semibold text-foreground">
+                        <input type="checkbox" checked={u.warehouses.includes(w.id)} aria-label={`${u.name} ${w.name} yetkisi`}
+                          onChange={(e) => { const on = e.target.checked; void run(async () => { await db.setStaffWarehouse(u.id, w.id, on); setUsers((us) => us.map((x) => (x.id === u.id ? { ...x, warehouses: on ? [...x.warehouses, w.id] : x.warehouses.filter((id) => id !== w.id) } : x))); }); }} />
+                        {w.name}
+                      </label>
+                    ))}
                   </div>
                   <select aria-label={`${u.name} rütbesi`} value={u.role} disabled={u.id === user.id}
                     onChange={(e) => { const role = e.target.value as Role; void run(async () => { await db.setStaffRole(u.id, role); setUsers((us) => us.map((x) => (x.id === u.id ? { ...x, role } : x))); }); }}

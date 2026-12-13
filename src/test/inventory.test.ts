@@ -15,12 +15,12 @@ describe("stok kuralları", () => {
     expect(canSeeFinance("Pastane Şefi")).toBe(false);
   });
   it("Müdür her şeyi yapar", () => expect(Object.values(can("Müdür")).every(Boolean)).toBe(true));
-  it("Depo Sorumlusu: stok ekler, ürün ekler, sipariş verir; fiyat görmez, silemez, stok düşemez", () => {
+  it("Depo Sorumlusu: giriş, çıkış, transfer, sayım, tüm geçmiş, kritik stok; sayım onayı, ürün ve rol yönetimi yok", () => {
     const p = can("Depo Sorumlusu");
-    expect([p.addStock, p.addProduct, p.orderCritical]).toEqual([true, true, true]);
-    expect([p.seeFinance, p.deleteProduct, p.removeStock, p.manageStaff]).toEqual([false, false, false, false]);
+    expect([p.addStock, p.removeStock, p.transfer, p.count, p.seeAllHistory, p.seeCritical]).toEqual([true, true, true, true, true, true]);
+    expect([p.approveCount, p.addProduct, p.editProduct, p.deleteProduct, p.manageStaff, p.seeFinance]).toEqual([false, false, false, false, false, false]);
   });
-  it("Pastane Şefi yalnızca stok düşer", () => {
+  it("Pastane Şefi yalnızca stok düşer ve kendi işlemlerini görür", () => {
     const p = can("Pastane Şefi");
     expect(Object.entries(p).filter(([, v]) => v).map(([k]) => k)).toEqual(["removeStock"]);
   });
@@ -83,4 +83,12 @@ describe("depo özetleri", () => {
   it("ortalama birim fiyat", () => expect(averagePrice([a, b])).toBe(20));
   it("boş depoda ortalama 0", () => expect(averagePrice([])).toBe(0));
   it("eşik altı ürün kritik listesindedir", () => expect(criticalProducts([a, b]).map((p) => p.code)).toEqual(["A"]));
+});
+
+import { loginErrorMessage, pickWarehouse } from "@/lib/inventory";
+describe("giriş ve depo seçimi", () => {
+  it("hatalı şifre Türkçe uyarı verir", () => expect(loginErrorMessage({ code: "invalid_credentials", message: "Invalid login credentials" })).toBe("E-posta veya şifre hatalı. Lütfen kontrol edip tekrar deneyin."));
+  it("tek depo otomatik açılır", () => expect(pickWarehouse(["a"], null)).toBe("a"));
+  it("birden fazla depoda seçim gerekir", () => expect(pickWarehouse(["a", "b"], null)).toBeNull());
+  it("geçerli kayıtlı seçim korunur, yetkisizi atılır", () => { expect(pickWarehouse(["a", "b"], "b")).toBe("b"); expect(pickWarehouse(["a", "b"], "c")).toBeNull(); });
 });

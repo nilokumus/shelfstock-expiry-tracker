@@ -4,4 +4,5 @@
 - [x] Create the 4 demo accounts for "Hızlı Demo Giriş"
 - [ ] Import existing records and real staff accounts — skipped for now by the user; resume when they send an export from the old project
 - [x] Kalıcı depo yapısı: birim, depo (Ana Depo, Mutfak Deposu), raf, parti, raf stoğu, hareket, transfer, sayım
-- [ ] Transfer, sayım ve hareket geçmişi için ekranlar (veri yapısı hazır)
+- [x] Transfer, sayım ve hareket geçmişi ekranları
+- [x] Rol yetkileri (ekran + RLS), demo hesapları, depo yetkisi ve depo seçimi

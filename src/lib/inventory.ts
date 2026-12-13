@@ -13,6 +13,8 @@ export interface Product {
   /** "" = tarihsiz ürün (ambalaj vb.) */
   expiry: string;
   price: number;
+  /** Tüm depolardaki toplam stok (yalnızca veritabanından yüklenen ürünlerde) */
+  totalStock?: number;
 }
 
 export const SHELVES: { id: ShelfId; name: string; desc: string }[] = [
@@ -88,13 +90,20 @@ export interface Permissions {
   deleteProduct: boolean;
   orderCritical: boolean;
   manageStaff: boolean;
+  transfer: boolean;
+  count: boolean;
+  approveCount: boolean;
+  seeCritical: boolean;
+  /** false = yalnızca kendi işlemlerini görür */
+  seeAllHistory: boolean;
 }
 
-const NONE: Permissions = { seeFinance: false, addStock: false, removeStock: false, addProduct: false, editProduct: false, deleteProduct: false, orderCritical: false, manageStaff: false };
+const NONE: Permissions = { seeFinance: false, addStock: false, removeStock: false, addProduct: false, editProduct: false, deleteProduct: false, orderCritical: false, manageStaff: false, transfer: false, count: false, approveCount: false, seeCritical: false, seeAllHistory: false };
+const ALL: Permissions = Object.fromEntries(Object.keys(NONE).map((k) => [k, true])) as unknown as Permissions;
 
 export const PERMISSIONS: Record<Role, Permissions> = {
-  "Müdür": { seeFinance: true, addStock: true, removeStock: true, addProduct: true, editProduct: true, deleteProduct: true, orderCritical: true, manageStaff: true },
-  "Depo Sorumlusu": { ...NONE, addStock: true, addProduct: true, orderCritical: true },
+  "Müdür": ALL,
+  "Depo Sorumlusu": { ...NONE, addStock: true, removeStock: true, orderCritical: true, transfer: true, count: true, seeCritical: true, seeAllHistory: true },
   "Pastane Şefi": { ...NONE, removeStock: true },
   "Stajyer": NONE,
 };
@@ -122,15 +131,33 @@ export function criticalProducts(ps: Product[]): Product[] {
   return ps.filter((p) => getStatus(p) !== "Yeterli");
 }
 
-export interface StaffUser { id: string; name: string; email: string; role: Role }
+export interface StaffUser { id: string; name: string; email: string; role: Role; warehouses: string[] }
 
-/** Demo hesapları (Supabase'de kayıtlı, şifre: demo123) */
+/** Demo hesapları (veritabanında kayıtlı) */
 export const DEMO_ACCOUNTS: Record<Role, string> = {
   "Müdür": "mudur@pastane.demo",
   "Depo Sorumlusu": "depo@pastane.demo",
   "Pastane Şefi": "sef@pastane.demo",
   "Stajyer": "stajyer@pastane.demo",
 };
-export const DEMO_PASSWORD = "demo123";
+export const DEMO_PASSWORD = "Pastane-Demo-2026";
 
 
+
+/** Giriş hatasını anlaşılır Türkçe mesaja çevirir. */
+export function loginErrorMessage(err: { code?: string | undefined; message?: string; status?: number | undefined }): string {
+  const code = err.code ?? "";
+  const msg = (err.message ?? "").toLowerCase();
+  if (code === "invalid_credentials" || msg.includes("invalid login")) return "E-posta veya şifre hatalı. Lütfen kontrol edip tekrar deneyin.";
+  if (code === "email_not_confirmed" || msg.includes("not confirmed")) return "E-posta adresiniz henüz onaylanmadı. Gelen kutunuzdaki onay bağlantısına tıklayın.";
+  if (code === "over_request_rate_limit" || err.status === 429) return "Çok fazla deneme yaptınız. Birkaç dakika bekleyip tekrar deneyin.";
+  if (code === "user_banned") return "Hesabınız devre dışı bırakılmış. Müdürünüzle görüşün.";
+  if (msg.includes("fetch") || msg.includes("network")) return "Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.";
+  return "Giriş yapılamadı. Lütfen tekrar deneyin.";
+}
+
+/** Tek yetkili depo varsa onu, kayıtlı seçim hâlâ geçerliyse onu seçer; aksi halde kullanıcı seçmeli (null). */
+export function pickWarehouse(allowed: string[], saved: string | null): string | null {
+  if (allowed.length === 1) return allowed[0] ?? null;
+  return saved && allowed.includes(saved) ? saved : null;
+}

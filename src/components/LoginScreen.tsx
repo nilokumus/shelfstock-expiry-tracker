@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CakeSlice, LogIn, UserPlus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { loginErrorMessage } from "@/lib/inventory";
 
 export function LoginScreen() {
   const [mode, setMode] = useState<"giris" | "kayit">("giris");
@@ -14,14 +15,14 @@ export function LoginScreen() {
     setBusy(true);
     const { error } = await supabase.auth.signInWithPassword({ email: em, password: pw });
     setBusy(false);
-    if (error) setErr("E-posta veya şifre hatalı ya da e-posta henüz onaylanmadı.");
+    if (error) setErr(loginErrorMessage(error));
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(""); setInfo("");
     const em = email.trim().toLowerCase();
-    if (mode === "giris") return signIn(em, password);
+    if (mode === "giris") { if (!em || !password) return setErr("E-posta ve şifrenizi girin."); return signIn(em, password); }
     if (!name.trim() || !em || password.length < 6) return setErr("Ad, e-posta ve en az 6 karakterli şifre girin.");
     setBusy(true);
     const { data, error } = await supabase.auth.signUp({ email: em, password, options: { data: { full_name: name.trim() }, emailRedirectTo: window.location.origin } });
@@ -53,7 +54,7 @@ export function LoginScreen() {
           {mode === "kayit" && <label className="grid gap-1 text-sm font-medium text-foreground">Ad Soyad<input className={input} value={name} onChange={(e) => setName(e.target.value)} /></label>}
           <label className="grid gap-1 text-sm font-medium text-foreground">E-posta<input type="email" className={input} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           <label className="grid gap-1 text-sm font-medium text-foreground">Şifre<input type="password" className={input} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-          {err && <p className="text-sm font-medium text-primary">{err}</p>}
+          {err && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">{err}</p>}
           {info && <p className="rounded-lg bg-secondary px-3 py-2 text-sm text-secondary-foreground">{info}</p>}
           {mode === "kayit" && <p className="text-xs text-muted-foreground">Yeni hesaplar Stajyer olarak açılır; rütbeyi Müdür belirler.</p>}
           <button type="submit" disabled={busy} className="mt-1 disabled:opacity-60 flex items-center justify-center gap-2 rounded-lg bg-primary py-2.5 text-sm font-bold text-primary-foreground hover:brightness-110">
