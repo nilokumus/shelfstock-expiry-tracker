@@ -14,6 +14,144 @@ export type Database = {
   }
   public: {
     Tables: {
+      batches: {
+        Row: {
+          created_at: string
+          expiry: string | null
+          id: string
+          lot_no: string | null
+          product_code: string
+          quantity: number
+          received_at: string
+          shelf_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expiry?: string | null
+          id?: string
+          lot_no?: string | null
+          product_code: string
+          quantity?: number
+          received_at?: string
+          shelf_id: string
+        }
+        Update: {
+          created_at?: string
+          expiry?: string | null
+          id?: string
+          lot_no?: string | null
+          product_code?: string
+          quantity?: number
+          received_at?: string
+          shelf_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "batches_product_code_fkey"
+            columns: ["product_code"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "batches_shelf_id_fkey"
+            columns: ["shelf_id"]
+            isOneToOne: false
+            referencedRelation: "shelves"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      inventory_count_items: {
+        Row: {
+          count_id: string
+          counted: number | null
+          expected: number
+          id: string
+          product_code: string
+          shelf_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          count_id: string
+          counted?: number | null
+          expected?: number
+          id?: string
+          product_code: string
+          shelf_id: string
+        }
+        Update: {
+          count_id?: string
+          counted?: number | null
+          expected?: number
+          id?: string
+          product_code?: string
+          shelf_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_count_items_count_id_fkey"
+            columns: ["count_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_counts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inventory_count_items_product_code_fkey"
+            columns: ["product_code"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "inventory_count_items_shelf_id_fkey"
+            columns: ["shelf_id"]
+            isOneToOne: false
+            referencedRelation: "shelves"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      inventory_counts: {
+        Row: {
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          note: string | null
+          status: string
+          warehouse_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          note?: string | null
+          status?: string
+          warehouse_id: string
+        }
+        Update: {
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          note?: string | null
+          status?: string
+          warehouse_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inventory_counts_warehouse_id_fkey"
+            columns: ["warehouse_id"]
+            isOneToOne: false
+            referencedRelation: "warehouses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_prices: {
         Row: {
           code: string
@@ -40,12 +178,14 @@ export type Database = {
       }
       products: {
         Row: {
+          archived_at: string | null
           category: string
           code: string
           created_at: string
           expiry: string | null
           name: string
           shelf: string
+          shelf_id: string | null
           stock: number
           threshold: number
           unit: string
@@ -53,30 +193,49 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          archived_at?: string | null
           category: string
           code: string
           created_at?: string
           expiry?: string | null
           name: string
           shelf: string
+          shelf_id?: string | null
           stock?: number
           threshold?: number
           unit: string
           updated_at?: string
         }
         Update: {
+          archived_at?: string | null
           category?: string
           code?: string
           created_at?: string
           expiry?: string | null
           name?: string
           shelf?: string
+          shelf_id?: string | null
           stock?: number
           threshold?: number
           unit?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "products_shelf_id_fkey"
+            columns: ["shelf_id"]
+            isOneToOne: false
+            referencedRelation: "shelves"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "products_unit_fkey"
+            columns: ["unit"]
+            isOneToOne: false
+            referencedRelation: "units"
+            referencedColumns: ["code"]
+          },
+        ]
       }
       profiles: {
         Row: {
@@ -100,6 +259,230 @@ export type Database = {
         }
         Relationships: []
       }
+      shelf_stocks: {
+        Row: {
+          product_code: string
+          quantity: number
+          shelf_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          product_code: string
+          quantity?: number
+          shelf_id: string
+          updated_at?: string
+        }
+        Update: {
+          product_code?: string
+          quantity?: number
+          shelf_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shelf_stocks_product_code_fkey"
+            columns: ["product_code"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "shelf_stocks_shelf_id_fkey"
+            columns: ["shelf_id"]
+            isOneToOne: false
+            referencedRelation: "shelves"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shelves: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          warehouse_id: string
+          zone: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          warehouse_id: string
+          zone: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          warehouse_id?: string
+          zone?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shelves_warehouse_id_fkey"
+            columns: ["warehouse_id"]
+            isOneToOne: false
+            referencedRelation: "warehouses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      stock_movements: {
+        Row: {
+          batch_id: string | null
+          count_id: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          movement_type: string
+          note: string | null
+          product_code: string
+          quantity: number
+          shelf_id: string
+          transfer_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          batch_id?: string | null
+          count_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          movement_type: string
+          note?: string | null
+          product_code: string
+          quantity: number
+          shelf_id: string
+          transfer_id?: string | null
+        }
+        Update: {
+          batch_id?: string | null
+          count_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          movement_type?: string
+          note?: string | null
+          product_code?: string
+          quantity?: number
+          shelf_id?: string
+          transfer_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stock_movements_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_count_id_fkey"
+            columns: ["count_id"]
+            isOneToOne: false
+            referencedRelation: "inventory_counts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_product_code_fkey"
+            columns: ["product_code"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "stock_movements_shelf_id_fkey"
+            columns: ["shelf_id"]
+            isOneToOne: false
+            referencedRelation: "shelves"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_transfer_id_fkey"
+            columns: ["transfer_id"]
+            isOneToOne: false
+            referencedRelation: "transfers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      transfers: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          from_shelf_id: string
+          id: string
+          note: string | null
+          product_code: string
+          quantity: number
+          to_shelf_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          from_shelf_id: string
+          id?: string
+          note?: string | null
+          product_code: string
+          quantity: number
+          to_shelf_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          from_shelf_id?: string
+          id?: string
+          note?: string | null
+          product_code?: string
+          quantity?: number
+          to_shelf_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "transfers_from_shelf_id_fkey"
+            columns: ["from_shelf_id"]
+            isOneToOne: false
+            referencedRelation: "shelves"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transfers_product_code_fkey"
+            columns: ["product_code"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "transfers_to_shelf_id_fkey"
+            columns: ["to_shelf_id"]
+            isOneToOne: false
+            referencedRelation: "shelves"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      units: {
+        Row: {
+          code: string
+          created_at: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          code: string
+          created_at?: string
+          name: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          name?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
@@ -119,18 +502,89 @@ export type Database = {
         }
         Relationships: []
       }
+      warehouses: {
+        Row: {
+          created_at: string
+          id: string
+          is_default: boolean
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          name?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      _add_stock: {
+        Args: {
+          _code: string
+          _count?: string
+          _expiry: string
+          _note?: string
+          _qty: number
+          _shelf: string
+          _transfer?: string
+          _type: string
+        }
+        Returns: string
+      }
+      _default_shelf: { Args: { _zone: string }; Returns: string }
+      _refresh_shelf_stock: {
+        Args: { _code: string; _shelf: string }
+        Returns: undefined
+      }
+      _remove_stock: {
+        Args: {
+          _allow_expired: boolean
+          _code: string
+          _count?: string
+          _dest_shelf?: string
+          _note?: string
+          _qty: number
+          _shelf: string
+          _transfer?: string
+          _type: string
+        }
+        Returns: undefined
+      }
+      _sync_product_stock: { Args: { _code: string }; Returns: number }
+      _zone_for_category: { Args: { _category: string }; Returns: string }
       adjust_stock: { Args: { _code: string; _delta: number }; Returns: number }
+      complete_inventory_count: { Args: { _count: string }; Returns: undefined }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
           _user_id: string
         }
         Returns: boolean
+      }
+      start_inventory_count: {
+        Args: { _note?: string; _warehouse: string }
+        Returns: string
+      }
+      transfer_stock: {
+        Args: {
+          _code: string
+          _from_shelf: string
+          _note?: string
+          _qty: number
+          _to_shelf: string
+        }
+        Returns: string
       }
     }
     Enums: {

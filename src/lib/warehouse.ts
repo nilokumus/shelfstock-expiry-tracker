@@ -23,7 +23,7 @@ export async function loadStaff(): Promise<StaffUser[]> {
 
 export async function loadProducts(): Promise<Product[]> {
   const [{ data: rows, error: e1 }, { data: prices }] = await Promise.all([
-    supabase.from("products").select("*").order("created_at").order("code"),
+    supabase.from("products").select("*").is("archived_at", null).order("created_at").order("code"),
     supabase.from("product_prices").select("code, price"),
   ]);
   fail(e1);
@@ -48,11 +48,11 @@ export async function saveProduct(p: Product, originalCode: string | null, withP
 }
 
 export async function deleteProduct(code: string) {
-  fail((await supabase.from("products").delete().eq("code", code)).error);
+  fail((await supabase.from("products").update({ archived_at: new Date().toISOString() }).eq("code", code)).error);
 }
 
 export async function deleteAllProducts() {
-  fail((await supabase.from("products").delete().neq("code", "")).error);
+  fail((await supabase.from("products").update({ archived_at: new Date().toISOString() }).is("archived_at", null)).error);
 }
 
 export async function setStaffRole(userId: string, role: Role) {
