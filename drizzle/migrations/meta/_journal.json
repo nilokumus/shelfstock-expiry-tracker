@@ -8,6 +8,13 @@
       "when": 1797162567664,
       "tag": "0000_warehouse_batches_transfers_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797163547656,
+      "tag": "0001_roles_warehouse_access",
+      "breakpoints": true
     }
   ]
 }

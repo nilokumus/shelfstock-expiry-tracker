@@ -502,6 +502,33 @@ export type Database = {
         }
         Relationships: []
       }
+      user_warehouses: {
+        Row: {
+          created_at: string
+          user_id: string
+          warehouse_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          user_id: string
+          warehouse_id: string
+        }
+        Update: {
+          created_at?: string
+          user_id?: string
+          warehouse_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_warehouses_warehouse_id_fkey"
+            columns: ["warehouse_id"]
+            isOneToOne: false
+            referencedRelation: "warehouses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       warehouses: {
         Row: {
           created_at: string
@@ -564,6 +591,10 @@ export type Database = {
       _sync_product_stock: { Args: { _code: string }; Returns: number }
       _zone_for_category: { Args: { _category: string }; Returns: string }
       adjust_stock: { Args: { _code: string; _delta: number }; Returns: number }
+      adjust_stock_in: {
+        Args: { _code: string; _delta: number; _warehouse: string }
+        Returns: number
+      }
       complete_inventory_count: { Args: { _count: string }; Returns: undefined }
       has_role: {
         Args: {
@@ -572,6 +603,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_stock_lead: { Args: Record<PropertyKey, never>; Returns: boolean }
       start_inventory_count: {
         Args: { _note?: string; _warehouse: string }
         Returns: string
@@ -585,6 +617,10 @@ export type Database = {
           _to_shelf: string
         }
         Returns: string
+      }
+      user_warehouse_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
       }
     }
     Enums: {
