@@ -149,3 +149,14 @@ export async function setStaffRole(userId: string, role: Role) {
   fail(error);
   if (!data?.length) throw new Error("Rütbe değiştirme yetkiniz yok.");
 }
+
+export interface PendingTransfer { id: string; product_code: string; quantity: number; from_shelf_id: string; to_shelf_id: string; created_at: string }
+/** Yoldaki transferler (RLS: Müdür/Depo Sorumlusu hepsini görür). */
+export async function loadPendingTransfers(): Promise<PendingTransfer[]> {
+  const { data, error } = await supabase.from("transfers").select("id, product_code, quantity, from_shelf_id, to_shelf_id, created_at").eq("status", "yolda").order("created_at");
+  fail(error);
+  return (data ?? []).map((t) => ({ ...t, quantity: Number(t.quantity) }));
+}
+export async function resolveTransfer(id: string, accept: boolean) {
+  fail((await supabase.rpc("resolve_transfer", { _transfer: id, _accept: accept })).error);
+}

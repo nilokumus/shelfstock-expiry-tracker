@@ -5,7 +5,7 @@ import { parseQuantity, type Permissions, type Product, type StaffUser } from "@
 
 const TYPE_LABEL: Record<string, string> = {
   giris: "Giriş", cikis: "Çıkış", acilis: "Açılış", duzeltme: "Düzeltme", sayim: "Sayım",
-  transfer_giris: "Transfer girişi", transfer_cikis: "Transfer çıkışı",
+  transfer_giris: "Transfer girişi", transfer_cikis: "Transfer çıkışı", transfer_iade: "Transfer iadesi",
 };
 
 export function StockOperations({ perm, userId, warehouseId, warehouses, shelves, products, users, onChanged, run }: {
@@ -14,27 +14,43 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
 }) {
   const [moves, setMoves] = useState<db.Movement[]>([]);
   const [count, setCount] = useState<db.OpenCount | null>(null);
+  const [pending, setPending] = useState<db.PendingTransfer[]>([]);
   const nameOf = (code: string) => products.find((p) => p.code === code)?.name ?? code;
   const refresh = useCallback(async () => {
-    const [m, c] = await Promise.all([db.loadMovements(), perm.count ? db.loadOpenCount(warehouseId) : Promise.resolve(null)]);
+    const [m, c, pt] = await Promise.all([db.loadMovements(), perm.count ? db.loadOpenCount(warehouseId) : Promise.resolve(null), perm.transfer ? db.loadPendingTransfers() : Promise.resolve([])]);
+    setPending(pt);
     setMoves(m.filter((x) => x.warehouse_id === warehouseId && (perm.seeAllHistory || x.created_by === userId)));
     setCount(c);
-  }, [warehouseId, perm.count, perm.seeAllHistory, userId]);
+  }, [warehouseId, perm.count, perm.transfer, perm.seeAllHistory, userId]);
   useEffect(() => { void run(refresh); }, [refresh, products]); // eslint-disable-line react-hooks/exhaustive-deps
   const after = async () => { onChanged(); };
 
-  const [tCode, setTCode] = useState(""); const [tTo, setTTo] = useState(""); const [tQty, setTQty] = useState("");
-  const targets = warehouses.filter((w) => w.id !== warehouseId);
+  const [tCode, setTCode] = useState(""); const [tFrom, setTFrom] = useState(""); const [tToWh, setTToWh] = useState(warehouseId);
+  const [tTo, setTTo] = useState(""); const [tQty, setTQty] = useState("");
+  useEffect(() => { setTToWh(warehouseId); setTFrom(""); setTTo(""); }, [warehouseId]);
+  const shelfOf = (id: string) => shelves.find((s) => s.id === id);
+  const whName = (id: string | undefined) => warehouses.find((w) => w.id === id)?.name ?? "—";
+  const shelfLabel = (id: string) => { const s = shelfOf(id); return s ? `${whName(s.warehouse_id)} · ${s.name}` : "—"; };
+  const srcShelves = shelves.filter((s) => s.warehouse_id === warehouseId);
+  const dstShelves = shelves.filter((s) => s.warehouse_id === tToWh);
+  const tProduct = products.find((x) => x.code === tCode);
+  const fromId = tFrom || srcShelves.find((s) => s.zone === tProduct?.shelf)?.id || "";
+  const toId = tTo || dstShelves.find((s) => s.zone === tProduct?.shelf && s.id !== fromId)?.id || "";
+  const sameSpot = !!fromId && fromId === toId;
   const doTransfer = () => void run(async () => {
-    const p = products.find((x) => x.code === tCode); const qty = parseQuantity(tQty); const to = tTo || targets[0]?.id;
-    if (!p || !to) throw new Error("Ürün ve hedef depo seçin.");
+    const qty = parseQuantity(tQty);
+    if (!tProduct || !fromId || !toId) throw new Error("Ürün, kaynak raf ve hedef raf seçin.");
+    if (sameSpot) throw new Error("Kaynak ve hedef aynı olamaz! Farklı bir depo veya raf seçin.");
     if (qty === null) throw new Error("Geçerli bir miktar girin (0'dan büyük).");
-    const from = shelves.find((s) => s.warehouse_id === warehouseId && s.zone === p.shelf);
-    const dest = shelves.find((s) => s.warehouse_id === to && s.zone === p.shelf);
-    if (!from || !dest) throw new Error("Depo uyumsuzluğu! Bu ürün seçilen depoda saklanamaz.");
-    await db.transferStock(p.code, from.id, dest.id, qty);
-    setTQty(""); await after();
+    await db.transferStock(tProduct.code, fromId, toId, qty);
+    setTQty(""); await refresh(); await after();
   });
+  const resolve = (id: string, accept: boolean) => {
+    if (!window.confirm(accept ? "Transfer teslim alınsın mı? Stok hedef depoya eklenecek." : "Transfer reddedilsin mi? Stok kaynak depoya geri dönecek.")) return;
+    void run(async () => { await db.resolveTransfer(id, accept); await refresh(); onChanged(); });
+  };
+  const incoming = pending.filter((t) => shelfOf(t.to_shelf_id)?.warehouse_id === warehouseId);
+  const outgoing = pending.filter((t) => shelfOf(t.from_shelf_id)?.warehouse_id === warehouseId);
 
   const input = "rounded-lg border border-input bg-card px-2 py-1.5 text-sm text-foreground";
   const btn = "rounded-lg bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground hover:brightness-110 disabled:opacity-50";
@@ -44,23 +60,52 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
 
   return (
     <>
-      {perm.transfer && targets.length > 0 && (
+      {perm.transfer && (
         <section className={card}>
-          <div className={head}><ArrowLeftRight className="size-5 text-primary" /><h2 className="font-display text-xl font-bold text-foreground">Depolar Arası Transfer</h2></div>
+          <div className={head}><ArrowLeftRight className="size-5 text-primary" /><h2 className="font-display text-xl font-bold text-foreground">Depo / Raf Transferi</h2></div>
           <div className="flex flex-wrap items-end gap-3 p-5">
             <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Ürün
-              <select className={input} value={tCode} onChange={(e) => setTCode(e.target.value)}>
+              <select className={input} value={tCode} onChange={(e) => { setTCode(e.target.value); setTFrom(""); setTTo(""); }}>
                 <option value="">Seçin</option>
                 {products.filter((p) => p.stock > 0).map((p) => <option key={p.code} value={p.code}>{p.name} ({p.stock} {p.unit})</option>)}
               </select></label>
-            <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Hedef depo
-              <select className={input} value={tTo || targets[0]?.id} onChange={(e) => setTTo(e.target.value)}>
-                {targets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Kaynak raf ({whName(warehouseId)})
+              <select className={input} value={fromId} onChange={(e) => setTFrom(e.target.value)}>
+                <option value="">Seçin</option>
+                {srcShelves.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select></label>
-            <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Miktar
+            <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Hedef depo
+              <select className={input} value={tToWh} onChange={(e) => { setTToWh(e.target.value); setTTo(""); }}>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select></label>
+            <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Hedef raf
+              <select className={input} value={toId} onChange={(e) => setTTo(e.target.value)}>
+                <option value="">Seçin</option>
+                {dstShelves.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select></label>
+            <label className="grid gap-1 text-xs font-semibold text-muted-foreground">Miktar{tProduct ? ` (${tProduct.unit})` : ""}
               <input type="number" min="0" step="any" className={`${input} w-24`} value={tQty} onChange={(e) => setTQty(e.target.value)} /></label>
-            <button className={btn} onClick={doTransfer} disabled={!tCode}>Transfer Et</button>
+            <button className={btn} onClick={doTransfer} disabled={!tCode || sameSpot}>Transfer Et</button>
           </div>
+          <p className="px-5 pb-4 text-xs text-muted-foreground">
+            {sameSpot ? <span className="font-semibold text-destructive">Kaynak ve hedef aynı olamaz! Farklı bir depo veya raf seçin.</span>
+              : tToWh === warehouseId ? "Aynı depo içinde transfer hemen gerçekleşir." : "Depolar arası transfer \"Yolda\" başlar; hedef depoda teslim alınınca stoğa eklenir."}
+            {" "}SKT'si en yakın parti önce aktarılır; SKT'si geçmiş parti transfer edilemez.</p>
+          {(incoming.length > 0 || outgoing.length > 0) && (
+            <ul className="divide-y divide-border border-t border-border">
+              {[...incoming, ...outgoing.filter((t) => !incoming.includes(t))].map((t) => (
+                <li key={t.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-sm">
+                  <span className="rounded-full bg-warning/20 px-2 py-0.5 text-xs font-bold text-foreground">Yolda</span>
+                  <span className="min-w-0 flex-1"><b className="text-foreground">{nameOf(t.product_code)}</b> · {t.quantity} {products.find((p) => p.code === t.product_code)?.unit}
+                    <span className="block text-xs text-muted-foreground">{shelfLabel(t.from_shelf_id)} → {shelfLabel(t.to_shelf_id)} · {new Date(t.created_at).toLocaleString("tr-TR")}</span></span>
+                  {incoming.includes(t) ? (<>
+                    <button className={btn} onClick={() => resolve(t.id, true)}>Teslim Al</button>
+                    <button className="rounded-lg border border-destructive px-3 py-1.5 text-sm font-bold text-destructive hover:bg-destructive/10" onClick={() => resolve(t.id, false)}>Reddet</button>
+                  </>) : <span className="text-xs text-muted-foreground">Hedef depoda onay bekliyor</span>}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 

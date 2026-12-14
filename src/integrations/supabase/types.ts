@@ -414,9 +414,13 @@ export type Database = {
           created_by: string | null
           from_shelf_id: string
           id: string
+          items: NonNullable<Json>
           note: string | null
           product_code: string
           quantity: number
+          resolved_at: string | null
+          resolved_by: string | null
+          status: string
           to_shelf_id: string
         }
         ComputedFields: never
@@ -425,9 +429,13 @@ export type Database = {
           created_by?: string | null
           from_shelf_id: string
           id?: string
+          items?: NonNullable<Json>
           note?: string | null
           product_code: string
           quantity: number
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
           to_shelf_id: string
         }
         Update: {
@@ -435,9 +443,13 @@ export type Database = {
           created_by?: string | null
           from_shelf_id?: string
           id?: string
+          items?: NonNullable<Json>
           note?: string | null
           product_code?: string
           quantity?: number
+          resolved_at?: string | null
+          resolved_by?: string | null
+          status?: string
           to_shelf_id?: string
         }
         Relationships: [
@@ -604,6 +616,10 @@ export type Database = {
         Returns: boolean
       }
       is_stock_lead: { Args: Record<PropertyKey, never>; Returns: boolean }
+      resolve_transfer: {
+        Args: { _accept: boolean; _transfer: string }
+        Returns: undefined
+      }
       start_inventory_count: {
         Args: { _note?: string; _warehouse: string }
         Returns: string

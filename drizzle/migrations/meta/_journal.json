@@ -22,6 +22,20 @@
       "when": 1797164611062,
       "tag": "0002_stock_in_out_fefo",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797266965517,
+      "tag": "0003_transfer_in_transit",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797267023327,
+      "tag": "0004_movement_type_transfer_iade",
+      "breakpoints": true
     }
   ]
 }
