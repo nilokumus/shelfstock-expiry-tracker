@@ -8,3 +8,5 @@
 - [x] Ürün arama, ürün stok detayı, mobil kart görünümü; demo şifresi pastane2026
 - [x] Örnek ürün ve partiler; Stok Girişi / Stok Çıkışı (FEFO, onay adımı)
 - [x] Rol yetkileri (ekran + RLS), demo hesapları, depo yetkisi ve depo seçimi
+- [ ] Sayım fark nedenleri, Onay Bekliyor durumu ve Müdür onayında stok düzeltmesi
+- [ ] Silinemez/değiştirilemez işlem geçmişi ve ürün/tür/depo/tarih filtreleri
