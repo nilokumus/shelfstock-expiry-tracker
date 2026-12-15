@@ -99,23 +99,27 @@ export async function transferStock(code: string, fromShelf: string, toShelf: st
   fail((await supabase.rpc("transfer_stock", { _code: code, _from_shelf: fromShelf, _to_shelf: toShelf, _qty: qty })).error);
 }
 
-export interface Movement { id: string; product_code: string; quantity: number; movement_type: string; created_at: string; created_by: string | null; warehouse_id: string }
+export interface Movement { id: string; product_code: string; quantity: number; movement_type: string; created_at: string; created_by: string | null; warehouse_id: string; shelf_id: string; shelf_name: string; note: string | null }
 export async function loadMovements(): Promise<Movement[]> {
   const { data, error } = await supabase.from("stock_movements")
-    .select("id, product_code, quantity, movement_type, created_at, created_by, shelves(warehouse_id)")
-    .order("created_at", { ascending: false }).limit(100);
+    .select("id, product_code, shelf_id, quantity, movement_type, created_at, created_by, note, shelves(warehouse_id, name)")
+    .order("created_at", { ascending: false }).limit(500);
   fail(error);
-  return (data ?? []).map((m) => ({ ...m, quantity: Number(m.quantity), warehouse_id: (m.shelves as { warehouse_id: string } | null)?.warehouse_id ?? "" }));
+  return (data ?? []).map((m) => ({
+    ...m, quantity: Number(m.quantity),
+    warehouse_id: (m.shelves as { warehouse_id: string; name: string } | null)?.warehouse_id ?? "",
+    shelf_name: (m.shelves as { warehouse_id: string; name: string } | null)?.name ?? "—",
+  }));
 }
 
-export interface CountItem { id: string; product_code: string; shelf_id: string; expected: number; counted: number | null }
-export interface OpenCount { id: string; created_at: string; items: CountItem[] }
+export interface CountItem { id: string; product_code: string; shelf_id: string; expected: number; counted: number | null; adjustment_reason: string | null }
+export interface OpenCount { id: string; created_at: string; status: string; items: CountItem[] }
 export async function loadOpenCount(warehouseId: string): Promise<OpenCount | null> {
-  const { data, error } = await supabase.from("inventory_counts").select("id, created_at")
-    .eq("warehouse_id", warehouseId).eq("status", "acik").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await supabase.from("inventory_counts").select("id, created_at, status")
+    .eq("warehouse_id", warehouseId).in("status", ["acik", "onay_bekliyor"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
   fail(error);
   if (!data) return null;
-  const { data: items, error: e2 } = await supabase.from("inventory_count_items").select("id, product_code, shelf_id, expected, counted").eq("count_id", data.id);
+  const { data: items, error: e2 } = await supabase.from("inventory_count_items").select("id, product_code, shelf_id, expected, counted, adjustment_reason").eq("count_id", data.id);
   fail(e2);
   return { ...data, items: (items ?? []).map((i) => ({ ...i, expected: Number(i.expected), counted: i.counted === null ? null : Number(i.counted) })) };
 }
@@ -126,6 +130,14 @@ export async function setCounted(itemId: string, counted: number | null) {
   const { data, error } = await supabase.from("inventory_count_items").update({ counted }).eq("id", itemId).select("id");
   fail(error);
   if (!data?.length) throw new Error("Sayım girme yetkiniz yok.");
+}
+export async function setCountReason(itemId: string, reason: string) {
+  const { data, error } = await supabase.from("inventory_count_items").update({ adjustment_reason: reason || null }).eq("id", itemId).select("id");
+  fail(error);
+  if (!data?.length) throw new Error("Sayım nedeni girme yetkiniz yok veya sayım onay bekliyor.");
+}
+export async function submitCount(countId: string) {
+  fail((await supabase.rpc("submit_inventory_count", { _count: countId })).error);
 }
 export async function approveCount(countId: string) {
   fail((await supabase.rpc("complete_inventory_count", { _count: countId })).error);

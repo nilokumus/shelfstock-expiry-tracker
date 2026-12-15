@@ -115,3 +115,16 @@ describe("stok giriş/çıkış", () => {
   it("yalnızca SKT'si geçmiş stokla karşılanabilen çıkış SKT uyarısı verir", () => expect(planFefo(bs, 30, today).error).toBe(`${EXP} Kullanılabilir stok: 25`));
   it("mevcut stoktan fazla çıkış engellenir", () => expect(planFefo(bs, 40, today).error).toBe(INS));
 });
+
+import { countSubmissionError, COUNT_REASON_ERROR } from "@/lib/inventory";
+describe("sayım farkı nedenleri", () => {
+  it("10 beklenip 8 sayılan üründe açıklama olmadan onaya gönderilemez", () => {
+    expect(countSubmissionError([{ expected: 10, counted: 8, adjustmentReason: " " }])).toBe(COUNT_REASON_ERROR);
+  });
+  it("10 beklenip 8 sayılan ürün açıklamayla onaya gönderilebilir", () => {
+    expect(countSubmissionError([{ expected: 10, counted: 8, adjustmentReason: "Fire sayımı" }])).toBeNull();
+  });
+  it("farksız veya henüz sayılmayan ürün açıklama istemez", () => {
+    expect(countSubmissionError([{ expected: 10, counted: 10 }, { expected: 4, counted: null }])).toBeNull();
+  });
+});

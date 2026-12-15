@@ -201,3 +201,17 @@ export function planFefo(batches: FefoBatch[], qty: number, today = localToday()
   }
   return { usable, expired, takes, error };
 }
+
+export const COUNT_REASON_ERROR = "Farkı olan her ürün için düzeltme nedeni girin.";
+
+export interface CountReasonItem {
+  expected: number;
+  counted: number | null;
+  adjustmentReason?: string | null;
+}
+
+/** Farkı olan sayım satırlarında neden zorunludur; sayılmayan ve farksız satırlar neden istemez. */
+export function countSubmissionError(items: CountReasonItem[]): string | null {
+  const missing = items.some((i) => i.counted !== null && i.counted !== i.expected && !i.adjustmentReason?.trim());
+  return missing ? COUNT_REASON_ERROR : null;
+}

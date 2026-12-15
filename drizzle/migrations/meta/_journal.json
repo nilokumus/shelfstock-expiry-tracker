@@ -36,6 +36,13 @@
       "when": 1797267023327,
       "tag": "0004_movement_type_transfer_iade",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797330189094,
+      "tag": "0005_count_approval_immutable_history",
+      "breakpoints": true
     }
   ]
 }

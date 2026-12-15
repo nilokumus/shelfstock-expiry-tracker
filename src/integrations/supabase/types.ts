@@ -65,6 +65,7 @@ export type Database = {
       }
       inventory_count_items: {
         Row: {
+          adjustment_reason: string | null
           count_id: string
           counted: number | null
           expected: number
@@ -74,6 +75,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          adjustment_reason?: string | null
           count_id: string
           counted?: number | null
           expected?: number
@@ -82,6 +84,7 @@ export type Database = {
           shelf_id: string
         }
         Update: {
+          adjustment_reason?: string | null
           count_id?: string
           counted?: number | null
           expected?: number
@@ -115,6 +118,7 @@ export type Database = {
       }
       inventory_counts: {
         Row: {
+          approved_by: string | null
           completed_at: string | null
           created_at: string
           created_by: string | null
@@ -125,6 +129,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          approved_by?: string | null
           completed_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -134,6 +139,7 @@ export type Database = {
           warehouse_id: string
         }
         Update: {
+          approved_by?: string | null
           completed_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -643,6 +649,7 @@ export type Database = {
         }
         Returns: number
       }
+      submit_inventory_count: { Args: { _count: string }; Returns: undefined }
       transfer_stock: {
         Args: {
           _code: string
