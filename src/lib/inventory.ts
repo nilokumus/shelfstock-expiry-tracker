@@ -56,6 +56,17 @@ function localToday(): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
+export type ExpiryStatus = "expired" | "soon";
+
+/** Geçmiş SKT kırmızı; bugün dahil 7 gün içinde dolacak SKT sarı/turuncu gösterilir. */
+export function getExpiryStatus(expiry: string | null, today = localToday()): ExpiryStatus | null {
+  if (!expiry) return null;
+  if (expiry < today) return "expired";
+  const limit = new Date(`${today}T00:00:00Z`);
+  limit.setUTCDate(limit.getUTCDate() + 7);
+  return expiry <= limit.toISOString().slice(0, 10) ? "soon" : null;
+}
+
 /** Negatif delta stok çıkışıdır; tarihsiz ve bugün SKT'si dolan ürünler çıkılabilir. */
 export function getStockChangeError(
   p: Pick<Product, "stock" | "expiry">,

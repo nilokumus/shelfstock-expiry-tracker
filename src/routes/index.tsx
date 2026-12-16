@@ -5,13 +5,14 @@ import * as db from "@/lib/warehouse";
 import { AlertTriangle, Minus, Plus, Package, Snowflake, Wheat, CakeSlice, ShieldCheck, Wallet, Coins, Check, Pencil, Trash2, Trash, LogOut, Users, Warehouse as WarehouseIcon, Search, Info } from "lucide-react";
 import {
   SHELVES, getStatus, getStockChangeError, parseQuantity, can, pickWarehouse, searchProducts, PRODUCT_NOT_FOUND, type StaffUser, totalValue as sumValue, averagePrice, criticalProducts,
-  type Product, type Role, type ShelfId, type Status,
+  type Product, type Role, type ShelfId,
 } from "@/lib/inventory";
 import { ProductDialog } from "@/components/ProductDialog";
 import { LoginScreen } from "@/components/LoginScreen";
 import { StockOperations } from "@/components/StockOperations";
 import { StockMoveDialog, type MoveMode } from "@/components/StockMoveDialog";
 import { ProductStockDetails } from "@/components/ProductStockDetails";
+import { ExpirySummaryBadges, StatusBadge } from "@/components/StockBadges";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { showInventoryAlert } from "@/lib/inventory-alerts";
 
@@ -155,7 +156,7 @@ function Index() {
   }
   const currentWarehouse = warehouses.find((w) => w.id === warehouseId);
   const rowActions = (p: Product) => (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex max-w-full flex-wrap items-center gap-1.5 md:flex-nowrap">
                           {perm.addStock && <button aria-label={`${p.name} stok girişi`} onClick={() => setMove({ mode: "giris", code: p.code })}
                             className="flex items-center gap-1 whitespace-nowrap rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground hover:brightness-110"><Plus className="size-3.5" />Stok Girişi</button>}
                           {perm.removeStock && <button aria-label={`${p.name} stok çıkışı`} onClick={() => setMove({ mode: "cikis", code: p.code })}
@@ -170,39 +171,39 @@ function Index() {
   return (
     <div className="min-h-screen bg-background font-sans">
       <header className="border-b border-border bg-card/70 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="grid size-11 place-items-center rounded-xl bg-primary text-primary-foreground"><CakeSlice className="size-6" /></div>
-            <div>
-              <h1 className="font-display text-2xl font-bold text-foreground">Pastane Depo Yönetim Sistemi</h1>
+        <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 sm:px-6 lg:flex lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"><CakeSlice className="size-6" /></div>
+            <div className="min-w-0">
+              <h1 className="font-display text-xl font-bold text-foreground sm:text-2xl">Pastane Depo Yönetim Sistemi</h1>
               <p className="text-sm text-muted-foreground">Stok, raf ve son kullanma takibi</p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="grid min-w-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
           {perm.addStock && <button onClick={() => setMove({ mode: "giris", code: "" })}
-            className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground hover:bg-secondary"><Plus className="size-4" />Stok Girişi</button>}
+            className="flex min-w-0 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-bold text-foreground hover:bg-secondary"><Plus className="size-4" />Stok Girişi</button>}
           {perm.removeStock && <button onClick={() => setMove({ mode: "cikis", code: "" })}
-            className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground hover:bg-secondary"><Minus className="size-4" />Stok Çıkışı</button>}
+            className="flex min-w-0 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-bold text-foreground hover:bg-secondary"><Minus className="size-4" />Stok Çıkışı</button>}
           {perm.addProduct && <button onClick={() => setDialog({ open: true, edit: null })}
-            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground hover:brightness-110">
+            className="flex min-w-0 items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-bold text-primary-foreground hover:brightness-110">
             <Plus className="size-4" />Yeni Ürün Ekle
           </button>}
           {warehouses.length > 1 ? (
             <select aria-label="Depo" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}
-              className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground">
+              className="w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground">
               {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
           ) : (
             <span className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground"><WarehouseIcon className="size-4 text-primary" />{currentWarehouse?.name}</span>
           )}
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-1.5">
-            <div className="text-right leading-tight">
-              <p className="text-sm font-semibold text-foreground">{user.name}</p>
+          <div className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-secondary px-3 py-1.5">
+            <div className="min-w-0 text-right leading-tight">
+              <p className="truncate text-sm font-semibold text-foreground">{user.name}</p>
               <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground"><ShieldCheck className="size-3" />{user.role}</span>
             </div>
           </div>
           <button onClick={signOut}
-            className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground hover:bg-secondary">
+            className="flex min-w-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground hover:bg-secondary">
             <LogOut className="size-4" />Çıkış Yap
           </button>
           </div>
@@ -211,13 +212,13 @@ function Index() {
       <ProductDialog open={dialog.open} onOpenChange={(o) => setDialog((d) => ({ ...d, open: o }))} initial={dialog.edit}
         existingCodes={products.map((p) => p.code)} onSave={saveProduct} showPrice={finance} />
 
-      <main className="mx-auto max-w-7xl space-y-8 px-6 py-8">
+      <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
         {error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-bold text-destructive">{error}</p>}
         {/* Kritik stok paneli */}
         {perm.seeCritical && <section className="overflow-hidden rounded-2xl border-2 border-destructive/40 bg-destructive/5">
-          <div className="flex items-center gap-3 bg-destructive px-5 py-3 text-destructive-foreground">
-            <AlertTriangle className="size-5 animate-pulse" />
-            <h2 className="font-bold tracking-wide">DİKKAT: KRİTİK STOK UYARISI</h2>
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 bg-destructive px-4 py-3 text-destructive-foreground sm:gap-3 sm:px-5">
+            <AlertTriangle className="size-5 shrink-0 animate-pulse" />
+            <h2 className="min-w-0 text-sm font-bold tracking-wide sm:text-base">DİKKAT: KRİTİK STOK UYARISI</h2>
             <span className="ml-auto rounded-full bg-destructive-foreground/20 px-2.5 py-0.5 text-sm font-semibold">{critical.length} ürün</span>
           </div>
           {critical.length === 0 ? (
@@ -228,7 +229,7 @@ function Index() {
                 const st = getStatus(p);
                 const done = ordered.has(p.code);
                 return (
-                  <li key={p.code} className="flex items-center gap-3 rounded-xl border border-destructive/20 bg-card p-3">
+                  <li key={p.code} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-xl border border-destructive/20 bg-card p-3 sm:flex">
                     <span className="animate-blink inline-block size-3 shrink-0 rounded-full bg-destructive" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold text-foreground">{p.name}</p>
@@ -238,7 +239,7 @@ function Index() {
                       </p>
                     </div>
                     {perm.orderCritical && <button disabled={done} onClick={() => setOrdered((s) => new Set(s).add(p.code))}
-                      className="shrink-0 rounded-lg bg-destructive px-3 py-2 text-xs font-bold text-destructive-foreground transition hover:brightness-110 disabled:bg-success">
+                      className="col-span-2 w-full shrink-0 rounded-lg bg-destructive px-3 py-2 text-xs font-bold text-destructive-foreground transition hover:brightness-110 disabled:bg-success sm:col-auto sm:ml-auto sm:w-auto">
                       {done ? <span className="flex items-center gap-1"><Check className="size-3.5" />Sipariş Verildi</span> : "Acil Sipariş Ver"}
                     </button>}
                   </li>
@@ -264,8 +265,8 @@ function Index() {
             <h2 className="font-display text-xl font-bold text-foreground">Depo Yerleşim Haritası</h2>
             {raf && <button onClick={() => navigate({ to: ".", search: {} })} className="text-sm font-medium text-primary underline">Tüm rafları göster</button>}
           </div>
-          <div className="rounded-2xl bg-linear-to-b from-secondary to-muted p-8 [perspective:1200px]">
-            <div className="grid gap-10 rounded-xl border border-border bg-card/60 p-10 sm:grid-cols-3 [transform:rotateX(28deg)] [transform-style:preserve-3d]">
+          <div className="rounded-2xl bg-linear-to-b from-secondary to-muted p-4 [perspective:1200px] sm:p-8">
+            <div className="grid gap-6 rounded-xl border border-border bg-card/60 p-4 sm:grid-cols-3 sm:gap-10 sm:p-10 [transform:rotateX(28deg)] [transform-style:preserve-3d]">
               {SHELVES.map((s) => {
                 const Icon = shelfIcon[s.id];
                 const items = products.filter((p) => p.shelf === s.id);
@@ -297,7 +298,7 @@ function Index() {
 
         {/* Ürün tablosu */}
         <section className="overflow-hidden rounded-2xl border border-border bg-card">
-          <div className="flex items-center justify-between border-b border-border px-5 py-3">
+          <div className="grid gap-3 border-b border-border px-4 py-3 sm:flex sm:items-center sm:justify-between sm:px-5">
             <h2 className="font-display text-xl font-bold text-foreground">Ürünler {raf && <span className="text-base font-medium text-muted-foreground">— {SHELVES.find((s) => s.id === raf)?.name}</span>}</h2>
             <div className="flex items-center gap-2">
               {perm.deleteProduct && <button onClick={clearAll} disabled={products.length === 0}
@@ -329,7 +330,7 @@ function Index() {
                 </div>
                 <p className="text-sm text-foreground">Bu depoda: <b>{p.stock} {p.unit}</b>{finance && <span className="text-muted-foreground"> · {tl(p.price)}</span>}</p>
                 <ProductStockDetails product={p} batches={batches} shelves={shelves} warehouses={warehouses} />
-                {anyRowAction && <div className="overflow-x-auto">{rowActions(p)}</div>}
+                {anyRowAction && <div className="min-w-0">{rowActions(p)}</div>}
               </li>
             ))}
           </ul>
@@ -355,7 +356,12 @@ function Index() {
                       <td className="px-4 py-3 text-muted-foreground">{p.category}</td>
                       <td className="px-4 py-3 font-semibold text-foreground">{p.stock} {p.unit}</td>
                       <td className="px-4 py-3 text-muted-foreground">{p.threshold} {p.unit}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{p.expiry ? new Date(p.expiry).toLocaleDateString("tr-TR") : "—"}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        <div className="grid gap-1.5">
+                          <span>{p.expiry ? new Date(p.expiry).toLocaleDateString("tr-TR") : "—"}</span>
+                          <ExpirySummaryBadges batches={batches.filter((b) => b.product_code === p.code)} />
+                        </div>
+                      </td>
                       {finance && <td className="px-4 py-3 text-foreground">{tl(p.price)}</td>}
                       <td className="px-4 py-3"><StatusBadge s={st} /></td>
                       {anyRowAction && <td className="px-4 py-3">
@@ -371,7 +377,7 @@ function Index() {
         {currentWarehouse && <StockMoveDialog mode={move?.mode ?? "giris"} open={move !== null} onOpenChange={(o) => { if (!o) setMove(null); }}
           initialCode={move?.code ?? ""} products={products} shelves={shelves} batches={batches} warehouse={currentWarehouse} onDone={reloadProducts} />}
         <Dialog open={detail !== null} onOpenChange={(o) => { if (!o) setDetail(null); }}>
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] w-[calc(100%_-_2rem)] overflow-y-auto p-4 sm:p-6">
             <DialogHeader>
               <DialogTitle>{detail?.name}</DialogTitle>
               <DialogDescription>{detail?.code} · {detail?.category}</DialogDescription>
@@ -428,7 +434,3 @@ function Stat({ icon: Icon, label, value }: { icon: typeof Wallet; label: string
   );
 }
 
-function StatusBadge({ s }: { s: Status }) {
-  const cls = s === "Yeterli" ? "bg-success/15 text-success" : s === "Kritik" ? "bg-destructive/12 text-destructive" : "animate-blink bg-destructive text-destructive-foreground";
-  return <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${cls}`}>{s}</span>;
-}
