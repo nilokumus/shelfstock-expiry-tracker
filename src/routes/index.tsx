@@ -380,7 +380,7 @@ function Index() {
           </DialogContent>
         </Dialog>
         <StockOperations perm={perm} userId={user.id} warehouseId={warehouseId} warehouses={warehouses} shelves={shelves}
-          products={products} users={users} onChanged={() => void run(reloadProducts)} run={run} />
+          products={products} users={users} onChanged={async () => { await run(reloadProducts); }} run={run} />
         {perm.manageStaff && (
           <section className="overflow-hidden rounded-2xl border border-border bg-card">
             <div className="flex items-center gap-2 border-b border-border px-5 py-3">

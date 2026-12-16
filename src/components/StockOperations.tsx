@@ -10,7 +10,7 @@ const TYPE_LABEL: Record<string, string> = {
 
 export function StockOperations({ perm, userId, warehouseId, warehouses, shelves, products, users, onChanged, run }: {
   perm: Permissions; userId: string; warehouseId: string; warehouses: db.Warehouse[]; shelves: db.Shelf[];
-  products: Product[]; users: StaffUser[]; onChanged: () => void; run: (fn: () => Promise<void>) => Promise<boolean>;
+  products: Product[]; users: StaffUser[]; onChanged: () => Promise<void>; run: (fn: () => Promise<void>) => Promise<boolean>;
 }) {
   const [moves, setMoves] = useState<db.Movement[]>([]);
   const [count, setCount] = useState<db.OpenCount | null>(null);
@@ -24,7 +24,7 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
     setCount(c);
   }, [warehouseId, perm.count, perm.transfer, perm.seeAllHistory, userId]);
   useEffect(() => { void run(refresh); }, [refresh, products]); // eslint-disable-line react-hooks/exhaustive-deps
-  const after = async () => { onChanged(); };
+  const after = async () => { await onChanged(); };
 
   const [tCode, setTCode] = useState(""); const [tFrom, setTFrom] = useState(""); const [tToWh, setTToWh] = useState(warehouseId);
   const [tTo, setTTo] = useState(""); const [tQty, setTQty] = useState("");
@@ -48,7 +48,7 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
   });
   const resolve = (id: string, accept: boolean) => {
     if (!window.confirm(accept ? "Transfer teslim alınsın mı? Stok hedef depoya eklenecek." : "Transfer reddedilsin mi? Stok kaynak depoya geri dönecek.")) return;
-    void run(async () => { await db.resolveTransfer(id, accept); await refresh(); onChanged(); });
+    void run(async () => { await db.resolveTransfer(id, accept); await refresh(); await onChanged(); });
   };
   const incoming = pending.filter((t) => shelfOf(t.to_shelf_id)?.warehouse_id === warehouseId);
   const outgoing = pending.filter((t) => shelfOf(t.from_shelf_id)?.warehouse_id === warehouseId);
@@ -76,20 +76,18 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
   const head = "flex items-center gap-2 border-b border-border px-5 py-3";
   const who = (id: string | null) => users.find((u) => u.id === id)?.name ?? (id === userId ? "Siz" : "—");
 
+  const updateCountItem = (itemId: string, patch: Partial<Pick<db.CountItem, "counted" | "adjustment_reason">>) => {
+    setCount((c) => c && { ...c, items: c.items.map((x) => x.id === itemId ? { ...x, ...patch } : x) });
+  };
   const submitCount = () => void run(async () => {
     if (!count) return;
     const reasonError = countSubmissionError(count.items.map((i) => ({ expected: i.expected, counted: i.counted, adjustmentReason: i.adjustment_reason })));
     if (reasonError) throw new Error(reasonError);
+    // onBlur kaydını beklemeden, ekranda görünen son değerlerle onay kontrolünü aynı veriye dayandır.
+    await Promise.all(count.items.map((i) => db.setCountEntry(i.id, i.counted, i.adjustment_reason)));
     await db.submitCount(count.id);
     await refresh();
   });
-  const saveReason = (item: db.CountItem, value: string) => {
-    if (value === (item.adjustment_reason ?? "")) return;
-    void run(async () => {
-      await db.setCountReason(item.id, value);
-      setCount((c) => c && { ...c, items: c.items.map((x) => x.id === item.id ? { ...x, adjustment_reason: value } : x) });
-    });
-  };
 
   return (
     <>
@@ -169,16 +167,15 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
                         <td className="px-4 py-2 text-muted-foreground">{shelfOf(i.shelf_id)?.name ?? "—"}</td>
                         <td className="px-4 py-2 text-muted-foreground">{i.expected} {unitOf(i.product_code)}</td>
                         <td className="px-4 py-2">
-                          <input type="number" min="0" step="any" aria-label={`${nameOf(i.product_code)} sayılan`} defaultValue={i.counted ?? ""} disabled={readOnly} className={`${input} w-24`}
-                            onBlur={(e) => { const v = e.target.value.trim(); const n = v === "" ? null : Number(v.replace(",", "."));
-                              if (n !== null && (!Number.isFinite(n) || n < 0)) return;
-                              if (n !== i.counted) void run(async () => { await db.setCounted(i.id, n); setCount((c) => c && { ...c, items: c.items.map((x) => (x.id === i.id ? { ...x, counted: n } : x)) }); }); }} />
+                          <input type="number" min="0" step="any" aria-label={`${nameOf(i.product_code)} sayılan`} value={i.counted ?? ""} disabled={readOnly} className={`${input} w-24`}
+                            onChange={(e) => { const v = e.target.value.trim(); const n = v === "" ? null : Number(v.replace(",", "."));
+                              if (n === null || (Number.isFinite(n) && n >= 0)) updateCountItem(i.id, { counted: n }); }} />
                         </td>
                         <td className={`px-4 py-2 font-bold ${diff === null || diff === 0 ? "text-muted-foreground" : "text-destructive"}`}>{diff === null ? "—" : diff > 0 ? `+${diff}` : diff} {diff !== null && diff !== 0 ? unitOf(i.product_code) : ""}</td>
                         <td className="min-w-56 px-4 py-2">
-                          <input aria-label={`${nameOf(i.product_code)} düzeltme nedeni`} defaultValue={i.adjustment_reason ?? ""} disabled={readOnly}
+                          <input aria-label={`${nameOf(i.product_code)} düzeltme nedeni`} value={i.adjustment_reason ?? ""} disabled={readOnly}
                             required={diff !== null && diff !== 0} placeholder={diff !== null && diff !== 0 ? "Zorunlu — farkın nedenini yazın" : "Fark yoksa gerekmez"}
-                            className={`${input} w-full`} onBlur={(e) => saveReason(i, e.target.value.trim())} />
+                            className={`${input} w-full`} onChange={(e) => updateCountItem(i.id, { adjustment_reason: e.target.value })} />
                         </td>
                       </tr>
                     );
@@ -191,7 +188,7 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
                     <button className={btn} onClick={submitCount}>Sayımı Onaya Gönder</button></>
                 ) : perm.approveCount ? (
                   <><p className="mr-auto text-xs text-muted-foreground">Onaylandığında farklar sayım düzeltmesi olarak işlenir.</p>
-                    <button className={btn} onClick={() => { if (window.confirm("Sayım onaylansın mı? Farklar stoğa işlenecek.")) void run(async () => { await db.approveCount(count.id); await refresh(); onChanged(); }); }}>Sayımı Onayla</button></>
+                    <button className={btn} onClick={() => { if (window.confirm("Sayım onaylansın mı? Farklar stoğa işlenecek.")) void run(async () => { await db.approveCount(count.id); await refresh(); await onChanged(); }); }}>Sayımı Onayla</button></>
                 ) : <p className="text-sm font-semibold text-muted-foreground">Müdür onayı bekleniyor; gerçek depo stoğu henüz değiştirilmedi.</p>}
               </div>
             </div>

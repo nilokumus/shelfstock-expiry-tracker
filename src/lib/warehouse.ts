@@ -136,6 +136,13 @@ export async function setCountReason(itemId: string, reason: string) {
   fail(error);
   if (!data?.length) throw new Error("Sayım nedeni girme yetkiniz yok veya sayım onay bekliyor.");
 }
+/** Onaya göndermeden önce satırın son miktarını ve nedenini tek kayıtta kalıcılaştırır. */
+export async function setCountEntry(itemId: string, counted: number | null, reason: string | null) {
+  const { data, error } = await supabase.from("inventory_count_items")
+    .update({ counted, adjustment_reason: reason?.trim() || null }).eq("id", itemId).select("id");
+  fail(error);
+  if (!data?.length) throw new Error("Sayım satırı kaydedilemedi; sayım açık olmalı ve yetkiniz bulunmalı.");
+}
 export async function submitCount(countId: string) {
   fail((await supabase.rpc("submit_inventory_count", { _count: countId })).error);
 }
