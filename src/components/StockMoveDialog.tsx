@@ -46,15 +46,15 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
     setBusy(false);
   };
 
-  const input = "w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground";
-  const label = "grid gap-1 text-sm font-medium text-foreground";
-  const primary = "rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:brightness-110 disabled:opacity-50";
-  const ghost = "rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-secondary";
+  const input = "w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground";
+  const label = "grid min-w-0 gap-1 text-sm font-medium text-foreground";
+  const primary = "min-w-0 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:brightness-110 disabled:opacity-50";
+  const ghost = "min-w-0 rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-secondary";
   const title = mode === "giris" ? "Stok Girişi" : "Stok Çıkışı";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] w-[calc(100%_-_2rem)] min-w-0 overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>{step === "onay" ? `${title} Onayı` : title}</DialogTitle>
           <DialogDescription>{warehouse.name}</DialogDescription>
@@ -86,29 +86,29 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
             {mode === "cikis" && p && (
               <div className="grid gap-1 rounded-lg border border-border px-3 py-2 text-sm">
                 <p className="text-foreground">Kullanılabilir: <b>{plan.usable} {unit}</b></p>
-                {plan.expired > 0 && <p className="flex items-center gap-1.5 font-semibold text-destructive"><AlertTriangle className="size-4 shrink-0" />{plan.expired} {unit} SKT'si geçmiş parti var — çıkışı yapılamaz.</p>}
+                {plan.expired > 0 && <p className="flex min-w-0 items-start gap-1.5 font-semibold text-destructive"><AlertTriangle className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{plan.expired} {unit} SKT'si geçmiş parti var — çıkışı yapılamaz.</span></p>}
                 {plan.takes.length > 0 && <p className="text-xs text-muted-foreground">Önce düşülecek: {plan.takes.map((t) => `${t.take} ${unit} (SKT ${fmt(t.expiry)})`).join(", ")}</p>}
               </div>
             )}
             <label className={label}>Açıklama<textarea rows={2} className={input} value={note} onChange={(e) => setNote(e.target.value)} placeholder={mode === "giris" ? "Örn. tedarikçi, fatura no" : "Örn. üretim, fire"} /></label>
             {err && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-bold text-destructive">{err}</p>}
-            <div className="flex justify-end gap-2"><button className={ghost} onClick={() => onOpenChange(false)}>Vazgeç</button><button className={primary} onClick={toConfirm}>Devam</button></div>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end"><button className={ghost} onClick={() => onOpenChange(false)}>Vazgeç</button><button className={primary} onClick={toConfirm}>Devam</button></div>
           </div>
         )}
 
         {step === "onay" && p && n !== null && (
           <div className="grid gap-3">
             <p className="text-sm text-muted-foreground">Lütfen bilgileri kontrol edin. Onayladığınızda işlem kaydedilecek.</p>
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg bg-muted px-4 py-3 text-sm">
-              <dt className="text-muted-foreground">Ürün</dt><dd className="font-semibold text-foreground">{p.name} ({p.code})</dd>
-              <dt className="text-muted-foreground">Depo</dt><dd className="font-semibold text-foreground">{warehouse.name}{mode === "giris" && shelf ? ` · ${shelf.name}` : ""}</dd>
-              <dt className="text-muted-foreground">İşlem</dt><dd className="font-semibold text-foreground">{title}</dd>
-              <dt className="text-muted-foreground">Miktar</dt><dd className="font-bold text-foreground">{n} {unit}</dd>
-              {mode === "giris" && <><dt className="text-muted-foreground">SKT</dt><dd className="text-foreground">{fmt(expiry || null)}</dd></>}
-              {mode === "cikis" && <><dt className="text-muted-foreground">Partiler</dt><dd className="text-foreground">{plan.takes.map((t) => `${t.take} ${unit} · ${shelfName(whBatches.find((b) => b.id === t.id)?.shelf_id ?? "")} · SKT ${fmt(t.expiry)}`).join("; ")}</dd></>}
-              {note.trim() && <><dt className="text-muted-foreground">Açıklama</dt><dd className="text-foreground">{note}</dd></>}
+            <dl className="grid min-w-0 gap-x-4 gap-y-1.5 rounded-lg bg-muted px-4 py-3 text-sm min-[420px]:grid-cols-[auto_minmax(0,1fr)]">
+              <dt className="text-muted-foreground">Ürün</dt><dd className="min-w-0 break-words font-semibold text-foreground">{p.name} ({p.code})</dd>
+              <dt className="text-muted-foreground">Depo</dt><dd className="min-w-0 break-words font-semibold text-foreground">{warehouse.name}{mode === "giris" && shelf ? ` · ${shelf.name}` : ""}</dd>
+              <dt className="text-muted-foreground">İşlem</dt><dd className="min-w-0 break-words font-semibold text-foreground">{title}</dd>
+              <dt className="text-muted-foreground">Miktar</dt><dd className="min-w-0 break-words font-bold text-foreground">{n} {unit}</dd>
+              {mode === "giris" && <><dt className="text-muted-foreground">SKT</dt><dd className="min-w-0 break-words text-foreground">{fmt(expiry || null)}</dd></>}
+              {mode === "cikis" && <><dt className="text-muted-foreground">Partiler</dt><dd className="min-w-0 break-words text-foreground">{plan.takes.map((t) => `${t.take} ${unit} · ${shelfName(whBatches.find((b) => b.id === t.id)?.shelf_id ?? "")} · SKT ${fmt(t.expiry)}`).join("; ")}</dd></>}
+              {note.trim() && <><dt className="text-muted-foreground">Açıklama</dt><dd className="min-w-0 break-words text-foreground">{note}</dd></>}
             </dl>
-            <div className="flex justify-end gap-2"><button className={ghost} onClick={() => setStep("form")} disabled={busy}>Geri</button><button className={primary} onClick={() => void save()} disabled={busy}>{busy ? "Kaydediliyor…" : "Onayla ve Kaydet"}</button></div>
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end"><button className={ghost} onClick={() => setStep("form")} disabled={busy}>Geri</button><button className={primary} onClick={() => void save()} disabled={busy}>{busy ? "Kaydediliyor…" : "Onayla ve Kaydet"}</button></div>
           </div>
         )}
 

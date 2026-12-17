@@ -10,3 +10,5 @@
 - [x] Rol yetkileri (ekran + RLS), demo hesapları, depo yetkisi ve depo seçimi
 - [x] Sayım fark nedenleri, Onay Bekliyor durumu ve Müdür onayında stok düzeltmesi
 - [x] Silinemez/değiştirilemez işlem geçmişi ve ürün/tür/depo/tarih filtreleri
+- [x] Stok giriş/çıkış, transfer, sayım ve geçmiş için telefon uyumu
+- [x] Müdür/Depo Sorumlusu özet sayaçları; tüm roller için hızlı işlemler ve yüklenme/boş liste mesajları

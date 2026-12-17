@@ -2,14 +2,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import * as db from "@/lib/warehouse";
-import { AlertTriangle, Minus, Plus, Package, Snowflake, Wheat, CakeSlice, ShieldCheck, Wallet, Coins, Check, Pencil, Trash2, Trash, LogOut, Users, Warehouse as WarehouseIcon, Search, Info } from "lucide-react";
+import { AlertTriangle, Minus, Plus, Package, Snowflake, Wheat, CakeSlice, ShieldCheck, Wallet, Coins, Check, Pencil, Trash2, Trash, LogOut, Users, Warehouse as WarehouseIcon, Search, Info, CalendarClock, ArrowLeftRight, ClipboardCheck, History, ChevronRight } from "lucide-react";
 import {
-  SHELVES, getStatus, getStockChangeError, parseQuantity, can, pickWarehouse, searchProducts, PRODUCT_NOT_FOUND, type StaffUser, totalValue as sumValue, averagePrice, criticalProducts,
+  SHELVES, getStatus, getStockChangeError, getExpiryStatus, parseQuantity, can, pickWarehouse, searchProducts, PRODUCT_NOT_FOUND, type StaffUser, totalValue as sumValue, averagePrice, criticalProducts,
   type Product, type Role, type ShelfId,
 } from "@/lib/inventory";
 import { ProductDialog } from "@/components/ProductDialog";
 import { LoginScreen } from "@/components/LoginScreen";
-import { StockOperations } from "@/components/StockOperations";
+import { StockOperations, type OperationsSummary } from "@/components/StockOperations";
 import { StockMoveDialog, type MoveMode } from "@/components/StockMoveDialog";
 import { ProductStockDetails } from "@/components/ProductStockDetails";
 import { ExpirySummaryBadges, StatusBadge } from "@/components/StockBadges";
@@ -39,6 +39,7 @@ export const Route = createFileRoute("/")({
 
 const tl = (n: number) => n.toLocaleString("tr-TR", { style: "currency", currency: "TRY" });
 const shelfIcon = { kuru: Wheat, soguk: Snowflake, cikolata: CakeSlice };
+const quickButton = "flex min-w-0 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground hover:bg-secondary";
 
 function Index() {
   const { raf } = Route.useSearch();
@@ -47,6 +48,8 @@ function Index() {
   const [userId, setUserId] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
+  const [productsLoading, setProductsLoading] = useState(false);
+  const [operationsSummary, setOperationsSummary] = useState<OperationsSummary | null>(null);
   const [error, setError] = useState("");
   const reportError = (message: string) => {
     setError(showInventoryAlert(message) ? "" : message);
@@ -72,9 +75,14 @@ function Index() {
   const [detail, setDetail] = useState<Product | null>(null);
   const [move, setMove] = useState<{ mode: MoveMode; code: string } | null>(null);
   const reloadProducts = useCallback(async () => {
-    if (!warehouseId) return;
-    const [ps, bs] = await Promise.all([db.loadProducts(warehouseId), db.loadBatches()]);
-    setProducts(ps); setBatches(bs);
+    if (!warehouseId) { setProductsLoading(false); return; }
+    setProductsLoading(true);
+    try {
+      const [ps, bs] = await Promise.all([db.loadProducts(warehouseId), db.loadBatches()]);
+      setProducts(ps); setBatches(bs);
+    } finally {
+      setProductsLoading(false);
+    }
   }, [warehouseId]);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setUserId(data.session?.user.id ?? null); setAuthReady(true); });
@@ -87,7 +95,7 @@ function Index() {
     if (!userId) { setProducts([]); setUsers([]); setWarehouses(null); setWarehouseIdState(null); return; }
     void run(reload);
   }, [userId, reload]);
-  useEffect(() => { setProducts([]); void run(reloadProducts); }, [reloadProducts]);
+  useEffect(() => { setProducts([]); setOperationsSummary(null); void run(reloadProducts); }, [reloadProducts]);
   const [ordered, setOrdered] = useState<Set<string>>(new Set());
 
   const user = users.find((u) => u.id === userId);
@@ -97,7 +105,19 @@ function Index() {
   const [dialog, setDialog] = useState<{ open: boolean; edit: Product | null }>({ open: false, edit: null });
   const critical = criticalProducts(products);
   const visible = searchProducts(raf ? products.filter((p) => p.shelf === raf) : products, query);
-  const notFound = query.trim() !== "" && visible.length === 0;
+  const notFound = !productsLoading && query.trim() !== "" && visible.length === 0;
+  const selectedShelfIds = new Set(shelves.filter((s) => s.warehouse_id === warehouseId).map((s) => s.id));
+  const selectedBatches = batches.filter((b) => selectedShelfIds.has(b.shelf_id));
+  const expiredBatchCount = selectedBatches.filter((b) => getExpiryStatus(b.expiry) === "expired").length;
+  const soonBatchCount = selectedBatches.filter((b) => getExpiryStatus(b.expiry) === "soon").length;
+  const summaryTransfers = (operationsSummary?.pending ?? []).filter((t) => {
+    const fromWarehouse = shelves.find((s) => s.id === t.from_shelf_id)?.warehouse_id;
+    const toWarehouse = shelves.find((s) => s.id === t.to_shelf_id)?.warehouse_id;
+    return fromWarehouse === warehouseId || toWarehouse === warehouseId;
+  });
+  const incomingTransferCount = summaryTransfers.filter((t) => shelves.find((s) => s.id === t.to_shelf_id)?.warehouse_id === warehouseId).length;
+  const outgoingTransferCount = summaryTransfers.filter((t) => shelves.find((s) => s.id === t.from_shelf_id)?.warehouse_id === warehouseId).length;
+  const awaitingCount = operationsSummary?.count?.status === "onay_bekliyor" ? 1 : 0;
   const totalValue = sumValue(products);
   const saveProduct = (np: Product) => {
     const old = dialog.edit;
@@ -122,6 +142,11 @@ function Index() {
     return run(async () => { if (!warehouseId) return; await db.adjustStock(code, warehouseId, d); await reloadProducts(); });
   };
   const setShelf = (id: ShelfId) => navigate({ to: ".", search: raf === id ? {} : { raf: id } });
+  const scrollToSection = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const focusProductSearch = () => {
+    scrollToSection("urunler");
+    document.getElementById("urun-arama")?.focus({ preventScroll: true });
+  };
 
   if (!authReady || (userId && !user && !error)) {
     return <div className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">Yükleniyor…</div>;
@@ -214,8 +239,34 @@ function Index() {
 
       <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
         {error && <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm font-bold text-destructive">{error}</p>}
+
+        {perm.seeCritical && (
+          <section aria-label="Depo özeti" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <SummaryCard icon={AlertTriangle} label="Kritik Stok" value={critical.length} detail="Seçili depodaki kritik ürünler" loading={productsLoading} onClick={() => scrollToSection("kritik-stok")} />
+            <SummaryCard icon={CalendarClock} label="SKT Yaklaşan/Geçmiş" value={expiredBatchCount + soonBatchCount} detail={`${expiredBatchCount} geçmiş · ${soonBatchCount} yaklaşan parti`} loading={productsLoading} onClick={() => scrollToSection("urunler")} />
+            <SummaryCard icon={ArrowLeftRight} label="Yoldaki Transfer" value={summaryTransfers.length} detail={`${incomingTransferCount} gelen · ${outgoingTransferCount} giden`} loading={operationsSummary === null} onClick={() => scrollToSection("transferler")} />
+            <SummaryCard icon={ClipboardCheck} label="Onay Bekleyen Sayım" value={awaitingCount} detail={awaitingCount > 0 ? "Müdür onayı gerekiyor" : "Bekleyen sayım yok"} loading={operationsSummary === null} onClick={() => scrollToSection("sayim")} />
+          </section>
+        )}
+
+        <section aria-label="Hızlı işlemler" className="grid gap-3 rounded-2xl border border-border bg-card p-4">
+          <div>
+            <h2 className="font-display text-lg font-bold text-foreground">Hızlı İşlemler</h2>
+            <p className="text-xs text-muted-foreground">Yetkinize uygun işlemlere buradan ulaşın.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            <button className={quickButton} onClick={focusProductSearch}><Search className="size-4 shrink-0" />Ürün Ara</button>
+            {perm.addStock && <button className={quickButton} onClick={() => setMove({ mode: "giris", code: "" })}><Plus className="size-4 shrink-0" />Stok Girişi</button>}
+            {perm.removeStock && <button className={quickButton} onClick={() => setMove({ mode: "cikis", code: "" })}><Minus className="size-4 shrink-0" />Stok Çıkışı</button>}
+            {perm.transfer && <button className={quickButton} onClick={() => scrollToSection("transferler")}><ArrowLeftRight className="size-4 shrink-0" />Transfer</button>}
+            {perm.count && <button className={quickButton} onClick={() => scrollToSection("sayim")}><ClipboardCheck className="size-4 shrink-0" />Sayım</button>}
+            {perm.addProduct && <button className={quickButton} onClick={() => setDialog({ open: true, edit: null })}><Package className="size-4 shrink-0" />Yeni Ürün</button>}
+            <button className={quickButton} onClick={() => scrollToSection("hareket-gecmisi")}><History className="size-4 shrink-0" />{perm.seeAllHistory ? "Hareket Geçmişi" : "İşlemlerim"}</button>
+          </div>
+        </section>
+
         {/* Kritik stok paneli */}
-        {perm.seeCritical && <section className="overflow-hidden rounded-2xl border-2 border-destructive/40 bg-destructive/5">
+        {perm.seeCritical && <section id="kritik-stok" className="scroll-mt-4 overflow-hidden rounded-2xl border-2 border-destructive/40 bg-destructive/5">
           <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 bg-destructive px-4 py-3 text-destructive-foreground sm:gap-3 sm:px-5">
             <AlertTriangle className="size-5 shrink-0 animate-pulse" />
             <h2 className="min-w-0 text-sm font-bold tracking-wide sm:text-base">DİKKAT: KRİTİK STOK UYARISI</h2>
@@ -297,7 +348,7 @@ function Index() {
         </section>
 
         {/* Ürün tablosu */}
-        <section className="overflow-hidden rounded-2xl border border-border bg-card">
+        <section id="urunler" className="scroll-mt-4 overflow-hidden rounded-2xl border border-border bg-card">
           <div className="grid gap-3 border-b border-border px-4 py-3 sm:flex sm:items-center sm:justify-between sm:px-5">
             <h2 className="font-display text-xl font-bold text-foreground">Ürünler {raf && <span className="text-base font-medium text-muted-foreground">— {SHELVES.find((s) => s.id === raf)?.name}</span>}</h2>
             <div className="flex items-center gap-2">
@@ -311,14 +362,14 @@ function Index() {
             <label className="relative block">
               <span className="sr-only">Ürün ara</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ürün kodu veya adıyla ara…"
+              <input id="urun-arama" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Ürün kodu veya adıyla ara…"
                 className="w-full rounded-lg border border-input bg-card py-2.5 pl-9 pr-3 text-sm text-foreground" />
             </label>
             {notFound && <p role="alert" className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-bold text-destructive">{PRODUCT_NOT_FOUND}</p>}
           </div>
           {/* Telefon: kart görünümü */}
           <ul className="divide-y divide-border md:hidden">
-            {visible.length === 0 && !notFound && <li className="px-5 py-10 text-center text-sm text-muted-foreground">Henüz ürün yok.</li>}
+            {visible.length === 0 && !notFound && <li role="status" className="px-5 py-10 text-center text-sm text-muted-foreground">{productsLoading ? "Ürünler yükleniyor…" : "Henüz ürün yok."}</li>}
             {visible.map((p) => (
               <li key={p.code} className="grid gap-3 px-5 py-4">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
@@ -343,7 +394,7 @@ function Index() {
               </thead>
               <tbody>
                 {visible.length === 0 && !notFound && (
-                  <tr><td colSpan={7 + (finance ? 1 : 0) + (anyRowAction ? 1 : 0)} className="px-4 py-10 text-center text-muted-foreground">Henüz ürün yok. "Yeni Ürün Ekle" ile kendi ürünlerinizi ekleyin.</td></tr>
+                  <tr><td colSpan={7 + (finance ? 1 : 0) + (anyRowAction ? 1 : 0)} role="status" className="px-4 py-10 text-center text-muted-foreground">{productsLoading ? "Ürünler yükleniyor…" : "Henüz ürün yok. \"Yeni Ürün Ekle\" ile kendi ürünlerinizi ekleyin."}</td></tr>
                 )}
                 {visible.map((p) => {
                   const st = getStatus(p);
@@ -386,7 +437,7 @@ function Index() {
           </DialogContent>
         </Dialog>
         <StockOperations perm={perm} userId={user.id} warehouseId={warehouseId} warehouses={warehouses} shelves={shelves}
-          products={products} users={users} onChanged={async () => { await run(reloadProducts); }} run={run} />
+          products={products} users={users} onChanged={async () => { await run(reloadProducts); }} onSummaryChange={setOperationsSummary} run={run} />
         {perm.manageStaff && (
           <section className="overflow-hidden rounded-2xl border border-border bg-card">
             <div className="flex items-center gap-2 border-b border-border px-5 py-3">
@@ -422,6 +473,22 @@ function Index() {
         )}
       </main>
     </div>
+  );
+}
+
+function SummaryCard({ icon: Icon, label, value, detail, loading, onClick }: {
+  icon: typeof Wallet; label: string; value: number; detail: string; loading: boolean; onClick: () => void;
+}) {
+  return (
+    <button onClick={onClick} className="group flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-card p-4 text-left transition hover:border-primary/50 hover:bg-secondary/60">
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground"><Icon className="size-5" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-muted-foreground">{label}</span>
+        <span className="block font-display text-2xl font-bold text-foreground" aria-live="polite">{loading ? "…" : value}</span>
+        <span className="block break-words text-xs text-muted-foreground">{detail}</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" />
+    </button>
   );
 }
 
