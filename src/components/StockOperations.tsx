@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowLeftRight, ClipboardCheck, History, LockKeyhole } from "lucide-react";
 import * as db from "@/lib/warehouse";
 import { countSubmissionError, parseQuantity, type Permissions, type Product, type StaffUser } from "@/lib/inventory";
+import { CONNECTION_ERROR, isInsufficientStock, REFRESH_ERROR, stockErrorMessage, withStockTimeout } from "@/lib/stock-feedback";
 
 const TYPE_LABEL: Record<string, string> = {
   giris: "Giriş", cikis: "Çıkış", acilis: "Açılış", duzeltme: "Düzeltme", sayim: "Sayım", sayim_duzeltme: "Sayım düzeltmesi",
@@ -29,11 +30,11 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
     setLoading(true);
     onSummaryChange(null);
     try {
-      const [m, c, pt] = await Promise.all([
+      const [m, c, pt] = await withStockTimeout(Promise.all([
         db.loadMovements(),
         perm.count ? db.loadOpenCount(warehouseId) : Promise.resolve(null),
         perm.transfer ? db.loadPendingTransfers() : Promise.resolve([]),
-      ]);
+      ]));
       setPending(pt);
       setMoves(m.filter((x) => perm.seeAllHistory || x.created_by === userId));
       setCount(c);
@@ -47,6 +48,8 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
 
   const [tCode, setTCode] = useState(""); const [tFrom, setTFrom] = useState(""); const [tToWh, setTToWh] = useState(warehouseId);
   const [tTo, setTTo] = useState(""); const [tQty, setTQty] = useState("");
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState("");
   useEffect(() => { setTToWh(warehouseId); setTFrom(""); setTTo(""); }, [warehouseId]);
   const shelfOf = (id: string) => shelves.find((s) => s.id === id);
   const whName = (id: string | undefined) => warehouses.find((w) => w.id === id)?.name ?? "—";
@@ -57,17 +60,30 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
   const fromId = tFrom || srcShelves.find((s) => s.zone === tProduct?.shelf)?.id || "";
   const toId = tTo || dstShelves.find((s) => s.zone === tProduct?.shelf && s.id !== fromId)?.id || "";
   const sameSpot = !!fromId && fromId === toId;
-  const doTransfer = () => void run(async () => {
+  const runTransfer = async (action: () => Promise<void>, onSaved?: () => void) => {
+    if (transferBusy) return;
+    setTransferBusy(true); setTransferError("");
+    try {
+      await withStockTimeout(action());
+      onSaved?.();
+      void withStockTimeout(Promise.all([refresh(), after()])).catch(() => setTransferError(REFRESH_ERROR));
+    } catch (e) {
+      setTransferError(stockErrorMessage(e));
+      if (isInsufficientStock(e)) {
+        void withStockTimeout(after()).catch(() => setTransferError(`${stockErrorMessage(e)} Güncel stok yüklenemedi; internetinizi kontrol edin.`));
+      }
+    } finally { setTransferBusy(false); }
+  };
+  const doTransfer = () => void runTransfer(async () => {
     const qty = parseQuantity(tQty);
     if (!tProduct || !fromId || !toId) throw new Error("Ürün, kaynak raf ve hedef raf seçin.");
     if (sameSpot) throw new Error("Kaynak ve hedef aynı olamaz! Farklı bir depo veya raf seçin.");
     if (qty === null) throw new Error("Geçerli bir miktar girin (0'dan büyük).");
     await db.transferStock(tProduct.code, fromId, toId, qty);
-    setTQty(""); await refresh(); await after();
-  });
+  }, () => setTQty(""));
   const resolve = (id: string, accept: boolean) => {
     if (!window.confirm(accept ? "Transfer teslim alınsın mı? Stok hedef depoya eklenecek." : "Transfer reddedilsin mi? Stok kaynak depoya geri dönecek.")) return;
-    void run(async () => { await db.resolveTransfer(id, accept); await refresh(); await onChanged(); });
+    void runTransfer(() => db.resolveTransfer(id, accept));
   };
   const incoming = pending.filter((t) => shelfOf(t.to_shelf_id)?.warehouse_id === warehouseId);
   const outgoing = pending.filter((t) => shelfOf(t.from_shelf_id)?.warehouse_id === warehouseId);
@@ -75,6 +91,7 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
 
   const [hProduct, setHProduct] = useState("all");
   const [hType, setHType] = useState("all");
+  const [hUser, setHUser] = useState("all");
   const [hWarehouse, setHWarehouse] = useState(warehouseId);
   const [hFrom, setHFrom] = useState("");
   const [hTo, setHTo] = useState("");
@@ -83,12 +100,13 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
     if (hWarehouse !== "all" && m.warehouse_id !== hWarehouse) return false;
     if (hProduct !== "all" && m.product_code !== hProduct) return false;
     if (hType !== "all" && m.movement_type !== hType) return false;
+    if (perm.seeAllHistory && hUser !== "all" && m.created_by !== hUser) return false;
     const time = new Date(m.created_at).getTime();
     if (hFrom && time < new Date(`${hFrom}T00:00:00`).getTime()) return false;
     if (hTo && time > new Date(`${hTo}T23:59:59.999`).getTime()) return false;
     return true;
   });
-  const resetHistoryFilters = () => { setHProduct("all"); setHType("all"); setHWarehouse(warehouseId); setHFrom(""); setHTo(""); };
+  const resetHistoryFilters = () => { setHProduct("all"); setHType("all"); setHUser("all"); setHWarehouse(warehouseId); setHFrom(""); setHTo(""); };
 
   const input = "w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2 py-1.5 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60";
   const btn = "inline-flex min-w-0 items-center justify-center rounded-lg bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground hover:brightness-110 disabled:opacity-50";
@@ -155,8 +173,10 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
               </select></label>
             <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Miktar{tProduct ? ` (${tProduct.unit})` : ""}
               <input type="number" min="0" step="any" inputMode="decimal" className={input} value={tQty} onChange={(e) => setTQty(e.target.value)} /></label>
-            <button className={`${btn} w-full self-end sm:w-auto`} onClick={doTransfer} disabled={!tCode || sameSpot}>Transfer Et</button>
+            <button className={`${btn} w-full self-end sm:w-auto`} onClick={doTransfer} disabled={!tCode || sameSpot || transferBusy}>{transferBusy ? "Kaydediliyor..." : "Transfer Et"}</button>
           </div>
+          {transferError && <p role="alert" className="px-4 pb-4 text-sm font-bold text-destructive sm:px-5">{transferError}</p>}
+          {transferError === CONNECTION_ERROR && <p className="px-4 pb-4 text-xs text-muted-foreground sm:px-5">Yanıt alınamadığı için işlem kaydedilmiş olabilir. Tekrar denemeden önce hareket geçmişini kontrol edin.</p>}
           <p className="px-4 pb-4 text-xs text-muted-foreground sm:px-5">
             {sameSpot ? <span className="font-semibold text-destructive">Kaynak ve hedef aynı olamaz! Farklı bir depo veya raf seçin.</span>
               : tToWh === warehouseId ? "Aynı depo içinde transfer hemen gerçekleşir." : "Depolar arası transfer \"Yolda\" başlar; hedef depoda teslim alınınca stoğa eklenir."}
@@ -174,8 +194,8 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
                     <span className="block break-words text-xs text-muted-foreground">{shelfLabel(t.from_shelf_id)} → {shelfLabel(t.to_shelf_id)} · {new Date(t.created_at).toLocaleString("tr-TR")}</span></span>
                   {incoming.includes(t) ? (
                     <div className="col-span-2 grid grid-cols-2 gap-2 sm:col-auto sm:ml-auto sm:flex">
-                      <button className={`${btn} w-full sm:w-auto`} onClick={() => resolve(t.id, true)}>Teslim Al</button>
-                      <button className="w-full rounded-lg border border-destructive px-3 py-1.5 text-sm font-bold text-destructive hover:bg-destructive/10 sm:w-auto" onClick={() => resolve(t.id, false)}>Reddet</button>
+                      <button disabled={transferBusy} className={`${btn} w-full sm:w-auto`} onClick={() => resolve(t.id, true)}>Teslim Al</button>
+                      <button disabled={transferBusy} className="w-full rounded-lg border border-destructive px-3 py-1.5 text-sm font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50 sm:w-auto" onClick={() => resolve(t.id, false)}>Reddet</button>
                     </div>
                   ) : <span className="col-span-2 text-xs text-muted-foreground sm:col-auto sm:ml-auto">Hedef depoda onay bekliyor</span>}
                 </li>
@@ -277,6 +297,11 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
             </select></label>
           <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Başlangıç
             <input aria-label="Geçmiş başlangıç tarihi" type="date" className={input} value={hFrom} onChange={(e) => setHFrom(e.target.value)} /></label>
+          {perm.seeAllHistory && <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Kullanıcı
+            <select aria-label="Geçmiş kullanıcı filtresi" className={input} value={hUser} onChange={(e) => setHUser(e.target.value)}>
+              <option value="all">Tüm kullanıcılar</option>
+              {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select></label>}
           <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Bitiş
             <input aria-label="Geçmiş bitiş tarihi" type="date" className={input} value={hTo} onChange={(e) => setHTo(e.target.value)} /></label>
           <button className="w-full justify-self-start text-left text-xs font-semibold text-primary hover:underline sm:col-span-2 sm:w-auto lg:col-span-5" onClick={resetHistoryFilters}>Filtreleri Temizle</button>

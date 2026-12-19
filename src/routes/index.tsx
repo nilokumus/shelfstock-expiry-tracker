@@ -15,6 +15,7 @@ import { ProductStockDetails } from "@/components/ProductStockDetails";
 import { ExpirySummaryBadges, StatusBadge } from "@/components/StockBadges";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { showInventoryAlert } from "@/lib/inventory-alerts";
+import { withStockTimeout } from "@/lib/stock-feedback";
 
 const ROLES: Role[] = ["Müdür", "Depo Sorumlusu", "Pastane Şefi", "Stajyer"];
 const SHELF_IDS: ShelfId[] = ["kuru", "soguk", "cikolata"];
@@ -78,7 +79,7 @@ function Index() {
     if (!warehouseId) { setProductsLoading(false); return; }
     setProductsLoading(true);
     try {
-      const [ps, bs] = await Promise.all([db.loadProducts(warehouseId), db.loadBatches()]);
+      const [ps, bs] = await withStockTimeout(Promise.all([db.loadProducts(warehouseId), db.loadBatches()]));
       setProducts(ps); setBatches(bs);
     } finally {
       setProductsLoading(false);
@@ -289,10 +290,10 @@ function Index() {
                         {p.stock} / {p.threshold} {p.unit}
                       </p>
                     </div>
-                    {perm.orderCritical && <button disabled={done} onClick={() => setOrdered((s) => new Set(s).add(p.code))}
+                    {perm.orderCritical && <div className="col-span-2 grid min-w-0 gap-1 sm:col-auto sm:ml-auto sm:max-w-48"><button disabled={done} onClick={() => setOrdered((s) => new Set(s).add(p.code))}
                       className="col-span-2 w-full shrink-0 rounded-lg bg-destructive px-3 py-2 text-xs font-bold text-destructive-foreground transition hover:brightness-110 disabled:bg-success sm:col-auto sm:ml-auto sm:w-auto">
-                      {done ? <span className="flex items-center gap-1"><Check className="size-3.5" />Sipariş Verildi</span> : "Acil Sipariş Ver"}
-                    </button>}
+                      {done ? <span className="flex items-center gap-1"><Check className="size-3.5" />Sipariş gerekli</span> : "Sipariş gerekli olarak işaretle"}
+                    </button>{done && <p className="text-xs text-muted-foreground">Satın alma sistemi kapsam dışıdır; bu yalnızca hatırlatma işaretidir.</p>}</div>}
                   </li>
                 );
               })}
@@ -437,7 +438,7 @@ function Index() {
           </DialogContent>
         </Dialog>
         <StockOperations perm={perm} userId={user.id} warehouseId={warehouseId} warehouses={warehouses} shelves={shelves}
-          products={products} users={users} onChanged={async () => { await run(reloadProducts); }} onSummaryChange={setOperationsSummary} run={run} />
+          products={products} users={users} onChanged={reloadProducts} onSummaryChange={setOperationsSummary} run={run} />
         {perm.manageStaff && (
           <section className="overflow-hidden rounded-2xl border border-border bg-card">
             <div className="flex items-center gap-2 border-b border-border px-5 py-3">

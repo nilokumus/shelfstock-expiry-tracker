@@ -3,6 +3,7 @@ import { CheckCircle2, AlertTriangle } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { parseMoveQuantity, planFefo, type Product } from "@/lib/inventory";
 import * as db from "@/lib/warehouse";
+import { CONNECTION_ERROR, isInsufficientStock, REFRESH_ERROR, stockErrorMessage, withStockTimeout } from "@/lib/stock-feedback";
 
 export type MoveMode = "giris" | "cikis";
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("tr-TR") : "Tarihsiz");
@@ -26,6 +27,10 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
   const shelfName = (id: string) => whShelves.find((s) => s.id === id)?.name ?? "Raf";
   const unit = p?.unit ?? "";
 
+  const refreshStock = async () => {
+    try { await withStockTimeout(onDone()); }
+    catch { setErr((message) => `${message} Güncel stok yüklenemedi; internetinizi kontrol edin.`); }
+  };
   const toConfirm = () => {
     setErr("");
     if (!p) return setErr("Ürün seçin.");
@@ -33,17 +38,24 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
     if (mode === "giris") {
       if (!shelf) return setErr("Raf seçin.");
       if (shelf.zone !== p.shelf) return setErr("Depo uyumsuzluğu! Bu ürün seçilen depoda saklanamaz.");
-    } else if (plan.error) return setErr(plan.error);
+    } else if (plan.error) {
+      setErr(plan.error);
+      if (isInsufficientStock(new Error(plan.error))) void refreshStock();
+      return;
+    }
     setStep("onay");
   };
   const save = async () => {
     if (!p || n === null) return;
     setBusy(true); setErr("");
     try {
-      const rest = mode === "giris" ? await db.stockIn(p.code, shelf!.id, n, expiry || null, note) : await db.stockOut(p.code, warehouse.id, n, note);
-      setLeft(rest); setStep("sonuc"); await onDone();
-    } catch (e) { setErr(e instanceof Error ? e.message : "İşlem başarısız oldu."); setStep("form"); }
-    setBusy(false);
+      const rest = await withStockTimeout(mode === "giris" ? db.stockIn(p.code, shelf!.id, n, expiry || null, note) : db.stockOut(p.code, warehouse.id, n, note));
+      setLeft(rest); setStep("sonuc");
+      void withStockTimeout(onDone()).catch(() => setErr(REFRESH_ERROR));
+    } catch (e) {
+      setErr(stockErrorMessage(e)); setStep("form");
+      if (isInsufficientStock(e)) void refreshStock();
+    } finally { setBusy(false); }
   };
 
   const input = "w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground";
@@ -53,7 +65,7 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
   const title = mode === "giris" ? "Stok Girişi" : "Stok Çıkışı";
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value); }}>
       <DialogContent className="max-h-[90vh] w-[calc(100%_-_2rem)] min-w-0 overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>{step === "onay" ? `${title} Onayı` : title}</DialogTitle>
@@ -92,6 +104,7 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
             )}
             <label className={label}>Açıklama<textarea rows={2} className={input} value={note} onChange={(e) => setNote(e.target.value)} placeholder={mode === "giris" ? "Örn. tedarikçi, fatura no" : "Örn. üretim, fire"} /></label>
             {err && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm font-bold text-destructive">{err}</p>}
+            {err === CONNECTION_ERROR && <p className="text-xs text-muted-foreground">Yanıt alınamadığı için işlem kaydedilmiş olabilir. Tekrar denemeden önce hareket geçmişini kontrol edin.</p>}
             <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end"><button className={ghost} onClick={() => onOpenChange(false)}>Vazgeç</button><button className={primary} onClick={toConfirm}>Devam</button></div>
           </div>
         )}
@@ -117,6 +130,7 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
             <CheckCircle2 className="mx-auto size-10 text-success" />
             <p className="font-semibold text-foreground">{title} kaydedildi.</p>
             <p role="status" className="rounded-lg bg-muted px-4 py-3 text-foreground">{p.name} — {warehouse.name} güncel kalan stok: <b className="text-lg">{left} {unit}</b></p>
+            {err && <p role="alert" className="text-sm font-bold text-destructive">{err}</p>}
             <div className="flex justify-center"><button className={primary} onClick={() => onOpenChange(false)}>Tamam</button></div>
           </div>
         )}
