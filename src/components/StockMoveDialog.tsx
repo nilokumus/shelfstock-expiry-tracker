@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, AlertTriangle } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { parseMoveQuantity, planFefo, type Product } from "@/lib/inventory";
+import { getReceiptExpiryError, getPieceQuantityError, parseMoveQuantity, planFefo, type Product } from "@/lib/inventory";
 import * as db from "@/lib/warehouse";
 import { CONNECTION_ERROR, isInsufficientStock, REFRESH_ERROR, stockErrorMessage, withStockTimeout } from "@/lib/stock-feedback";
 
@@ -35,7 +35,11 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
     setErr("");
     if (!p) return setErr("Ürün seçin.");
     if (n === null) return setErr("Geçerli bir miktar girin (0'dan büyük). Sıfır veya negatif miktar kabul edilmez.");
+    const quantityError = getPieceQuantityError(p.unit, n);
+    if (quantityError) return setErr(quantityError);
     if (mode === "giris") {
+      const expiryError = getReceiptExpiryError(expiry);
+      if (expiryError) return setErr(expiryError);
       if (!shelf) return setErr("Raf seçin.");
       if (shelf.zone !== p.shelf) return setErr("Depo uyumsuzluğu! Bu ürün seçilen depoda saklanamaz.");
     } else if (plan.error) {
@@ -90,7 +94,7 @@ export function StockMoveDialog({ mode, open, onOpenChange, initialCode, product
             )}
             <label className={label}>Miktar{unit && ` (${unit})`}
               <div className="flex items-center gap-2">
-                <input type="number" min="0" step="any" inputMode="decimal" className={input} value={qty} onChange={(e) => setQty(e.target.value)} />
+                <input type="number" min="0" step={unit.trim().toLowerCase() === "adet" ? "1" : "any"} inputMode="decimal" className={input} value={qty} onChange={(e) => setQty(e.target.value)} />
                 <span className="shrink-0 text-sm font-semibold text-muted-foreground">{unit}</span>
               </div>
             </label>

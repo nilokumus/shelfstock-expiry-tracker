@@ -99,10 +99,10 @@ export async function transferStock(code: string, fromShelf: string, toShelf: st
   fail((await supabase.rpc("transfer_stock", { _code: code, _from_shelf: fromShelf, _to_shelf: toShelf, _qty: qty })).error);
 }
 
-export interface Movement { id: string; product_code: string; quantity: number; movement_type: string; created_at: string; created_by: string | null; warehouse_id: string; shelf_id: string; shelf_name: string; note: string | null }
+export interface Movement { id: string; product_code: string; quantity: number; movement_type: string; created_at: string; created_by: string | null; warehouse_id: string; shelf_id: string; shelf_name: string; note: string | null; correction_of: string | null }
 export async function loadMovements(): Promise<Movement[]> {
   const { data, error } = await supabase.from("stock_movements")
-    .select("id, product_code, shelf_id, quantity, movement_type, created_at, created_by, note, shelves(warehouse_id, name)")
+    .select("id, product_code, shelf_id, quantity, movement_type, created_at, created_by, note, correction_of, shelves(warehouse_id, name)")
     .order("created_at", { ascending: false }).limit(500);
   fail(error);
   return (data ?? []).map((m) => ({
@@ -119,6 +119,7 @@ export async function loadOpenCount(warehouseId: string): Promise<OpenCount | nu
     .eq("warehouse_id", warehouseId).in("status", ["acik", "onay_bekliyor"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
   fail(error);
   if (!data) return null;
+  if (data.status === "acik") fail((await supabase.rpc("refresh_inventory_count", { _count: data.id })).error);
   const { data: items, error: e2 } = await supabase.from("inventory_count_items").select("id, product_code, shelf_id, expected, counted, adjustment_reason").eq("count_id", data.id);
   fail(e2);
   return { ...data, items: (items ?? []).map((i) => ({ ...i, expected: Number(i.expected), counted: i.counted === null ? null : Number(i.counted) })) };
@@ -148,6 +149,10 @@ export async function submitCount(countId: string) {
 }
 export async function approveCount(countId: string) {
   fail((await supabase.rpc("complete_inventory_count", { _count: countId })).error);
+}
+
+export async function correctMovement(movementId: string, reason: string) {
+  fail((await supabase.rpc("correct_stock_movement", { _movement: movementId, _reason: reason.trim() })).error);
 }
 
 export async function setStaffWarehouse(userId: string, warehouseId: string, allowed: boolean) {

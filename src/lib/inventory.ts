@@ -50,6 +50,21 @@ export function getStatus(p: Pick<Product, "stock" | "threshold">): Status {
 export const INSUFFICIENT_STOCK_ERROR = "Yetersiz stok! Mevcut miktardan fazla çıkış yapılamaz.";
 export const EXPIRED_STOCK_ERROR = "SKT'si geçmiş ürünün çıkışı yapılamaz!";
 export const SHELF_MISMATCH_ERROR = "Depo uyumsuzluğu! Bu ürün seçilen depoda saklanamaz.";
+export const EXPIRED_RECEIPT_ERROR = "Son kullanma tarihi geçmiş ürün depoya alınamaz.";
+export const PIECE_QUANTITY_ERROR = "Adet ürünlerde tam sayı girin";
+
+export function getReceiptExpiryError(expiry: string | null, today = localToday()): string | null {
+  return expiry && expiry < today ? EXPIRED_RECEIPT_ERROR : null;
+}
+
+export function getPieceQuantityError(unit: string, qty: number): string | null {
+  return unit.trim().toLowerCase() === "adet" && !Number.isInteger(qty) ? PIECE_QUANTITY_ERROR : null;
+}
+
+export function canCorrectMovement(allowed: boolean, movement: { movement_type: string; created_at: string; quantity: number }, now = Date.now()): boolean {
+  const age = now - new Date(movement.created_at).getTime();
+  return allowed && ["giris", "cikis"].includes(movement.movement_type) && movement.quantity !== 0 && age >= 0 && age <= 24 * 60 * 60 * 1000;
+}
 
 function localToday(): string {
   const now = new Date();

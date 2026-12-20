@@ -338,6 +338,7 @@ export type Database = {
       stock_movements: {
         Row: {
           batch_id: string | null
+          correction_of: string | null
           count_id: string | null
           created_at: string
           created_by: string | null
@@ -352,6 +353,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           batch_id?: string | null
+          correction_of?: string | null
           count_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -365,6 +367,7 @@ export type Database = {
         }
         Update: {
           batch_id?: string | null
+          correction_of?: string | null
           count_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -382,6 +385,13 @@ export type Database = {
             columns: ["batch_id"]
             isOneToOne: false
             referencedRelation: "batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_movements_correction_of_fkey"
+            columns: ["correction_of"]
+            isOneToOne: false
+            referencedRelation: "stock_movements"
             referencedColumns: ["id"]
           },
           {
@@ -614,6 +624,10 @@ export type Database = {
         Returns: number
       }
       complete_inventory_count: { Args: { _count: string }; Returns: undefined }
+      correct_stock_movement: {
+        Args: { _movement: string; _reason: string }
+        Returns: string
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -622,6 +636,7 @@ export type Database = {
         Returns: boolean
       }
       is_stock_lead: { Args: Record<PropertyKey, never>; Returns: boolean }
+      refresh_inventory_count: { Args: { _count: string }; Returns: undefined }
       resolve_transfer: {
         Args: { _accept: boolean; _transfer: string }
         Returns: undefined

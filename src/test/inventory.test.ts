@@ -117,6 +117,29 @@ describe("stok giriş/çıkış", () => {
 });
 
 import { countSubmissionError, COUNT_REASON_ERROR } from "@/lib/inventory";
+import { getReceiptExpiryError, getPieceQuantityError, canCorrectMovement } from "@/lib/inventory";
+describe("stok giriş doğrulamaları ve düzeltme yetkisi", () => {
+  it("geçmiş SKT reddedilir, bugün ve tarihsiz giriş kabul edilir", () => {
+    expect(getReceiptExpiryError("2026-12-19", "2026-12-20")).toBe("Son kullanma tarihi geçmiş ürün depoya alınamaz.");
+    expect(getReceiptExpiryError("2026-12-20", "2026-12-20")).toBeNull();
+    expect(getReceiptExpiryError(null, "2026-12-20")).toBeNull();
+  });
+  it("adet kesirli olamaz, diğer birimler kesirli olabilir", () => {
+    expect(getPieceQuantityError("adet", 1.5)).toBe("Adet ürünlerde tam sayı girin");
+    expect(getPieceQuantityError("adet", 2)).toBeNull();
+    expect(getPieceQuantityError("kg", 1.5)).toBeNull();
+  });
+  it("yalnızca Müdür ve Depo Sorumlusu son 24 saatlik giriş veya çıkışı düzeltebilir", () => {
+    const now = Date.parse("2026-12-20T12:00:00Z");
+    const m = { movement_type: "giris", created_at: "2026-12-19T12:00:00Z", quantity: 1 };
+    expect(canCorrectMovement(can("Müdür").addStock, m, now)).toBe(true);
+    expect(canCorrectMovement(can("Depo Sorumlusu").addStock, { ...m, movement_type: "cikis" }, now)).toBe(true);
+    for (const role of ["Stajyer", "Pastane Şefi"] as const) expect(canCorrectMovement(can(role).addStock, m, now)).toBe(false);
+    expect(canCorrectMovement(true, { ...m, created_at: "2026-12-19T11:59:59Z" }, now)).toBe(false);
+    expect(canCorrectMovement(true, { ...m, movement_type: "duzeltme" }, now)).toBe(false);
+    expect(canCorrectMovement(true, { ...m, created_at: "2026-12-21T12:00:00Z" }, now)).toBe(false);
+  });
+});
 describe("sayım farkı nedenleri", () => {
   it("10 beklenip 8 sayılan üründe açıklama olmadan onaya gönderilemez", () => {
     expect(countSubmissionError([{ expected: 10, counted: 8, adjustmentReason: " " }])).toBe(COUNT_REASON_ERROR);

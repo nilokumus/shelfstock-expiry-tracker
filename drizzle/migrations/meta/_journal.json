@@ -43,6 +43,13 @@
       "when": 1797330189094,
       "tag": "0005_count_approval_immutable_history",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797759816357,
+      "tag": "0006_stock_validation_count_baseline_corrections",
+      "breakpoints": true
     }
   ]
 }

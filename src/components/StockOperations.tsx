@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeftRight, ClipboardCheck, History, LockKeyhole } from "lucide-react";
 import * as db from "@/lib/warehouse";
-import { countSubmissionError, parseQuantity, type Permissions, type Product, type StaffUser } from "@/lib/inventory";
+import { canCorrectMovement, countSubmissionError, getPieceQuantityError, parseQuantity, type Permissions, type Product, type StaffUser } from "@/lib/inventory";
 import { CONNECTION_ERROR, isInsufficientStock, REFRESH_ERROR, stockErrorMessage, withStockTimeout } from "@/lib/stock-feedback";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const TYPE_LABEL: Record<string, string> = {
   giris: "Giriş", cikis: "Çıkış", acilis: "Açılış", duzeltme: "Düzeltme", sayim: "Sayım", sayim_duzeltme: "Sayım düzeltmesi",
@@ -37,7 +38,12 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
       ]));
       setPending(pt);
       setMoves(m.filter((x) => perm.seeAllHistory || x.created_by === userId));
-      setCount(c);
+      setCount((old) => c && c.status === "acik" && old?.id === c.id ? {
+        ...c, items: c.items.map((i) => {
+          const draft = old.items.find((x) => x.id === i.id);
+          return draft ? { ...i, counted: draft.counted, adjustment_reason: draft.adjustment_reason } : i;
+        }),
+      } : c);
       onSummaryChange({ pending: pt, count: c });
     } finally {
       setLoading(false);
@@ -79,6 +85,8 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
     if (!tProduct || !fromId || !toId) throw new Error("Ürün, kaynak raf ve hedef raf seçin.");
     if (sameSpot) throw new Error("Kaynak ve hedef aynı olamaz! Farklı bir depo veya raf seçin.");
     if (qty === null) throw new Error("Geçerli bir miktar girin (0'dan büyük).");
+    const quantityError = getPieceQuantityError(tProduct.unit, qty);
+    if (quantityError) throw new Error(quantityError);
     await db.transferStock(tProduct.code, fromId, toId, qty);
   }, () => setTQty(""));
   const resolve = (id: string, accept: boolean) => {
@@ -108,6 +116,31 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
   });
   const resetHistoryFilters = () => { setHProduct("all"); setHType("all"); setHUser("all"); setHWarehouse(warehouseId); setHFrom(""); setHTo(""); };
 
+  const [correction, setCorrection] = useState<db.Movement | null>(null);
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionError, setCorrectionError] = useState("");
+  const [correctionBusy, setCorrectionBusy] = useState(false);
+  const corrected = new Set(moves.map((m) => m.correction_of).filter(Boolean));
+  const eligible = (m: db.Movement) => canCorrectMovement(perm.addStock && perm.removeStock, m)
+    && warehouses.some((w) => w.id === m.warehouse_id) && !corrected.has(m.id);
+  const openCorrection = (m: db.Movement) => {
+    if (!eligible(m)) return;
+    setCorrection(m); setCorrectionReason(""); setCorrectionError("");
+  };
+  const saveCorrection = async () => {
+    if (!correction || correctionBusy) return;
+    if (!correctionReason.trim()) { setCorrectionError("Düzeltme açıklaması zorunludur."); return; }
+    setCorrectionBusy(true); setCorrectionError("");
+    try {
+      await withStockTimeout(db.correctMovement(correction.id, correctionReason));
+      setCorrection(null);
+      await run(async () => { await withStockTimeout(Promise.all([refresh(), after()])); });
+    } catch (e) {
+      setCorrectionError(stockErrorMessage(e));
+      if (isInsufficientStock(e)) void withStockTimeout(after()).catch(() => setCorrectionError(REFRESH_ERROR));
+    } finally { setCorrectionBusy(false); }
+  };
+
   const input = "w-full min-w-0 max-w-full rounded-lg border border-input bg-card px-2 py-1.5 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60";
   const btn = "inline-flex min-w-0 items-center justify-center rounded-lg bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground hover:brightness-110 disabled:opacity-50";
   const card = "overflow-hidden rounded-2xl border border-border bg-card";
@@ -136,18 +169,50 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
         className={input} onChange={(e) => updateCountItem(item.id, { adjustment_reason: e.target.value })} />
     );
   };
-  const submitCount = () => void run(async () => {
-    if (!count) return;
-    const reasonError = countSubmissionError(count.items.map((i) => ({ expected: i.expected, counted: i.counted, adjustmentReason: i.adjustment_reason })));
-    if (reasonError) throw new Error(reasonError);
-    // Onaya göndermeden önce ekrandaki son miktar ve nedenleri tek kayıtta kalıcılaştır.
-    await Promise.all(count.items.map((i) => db.setCountEntry(i.id, i.counted, i.adjustment_reason)));
-    await db.submitCount(count.id);
-    await refresh();
-  });
+  const [countBusy, setCountBusy] = useState(false);
+  const submitCount = () => {
+    if (!count || countBusy) return;
+    const draft = count;
+    setCountBusy(true);
+    void run(async () => {
+      try {
+        const latest = await withStockTimeout(db.loadOpenCount(warehouseId));
+        if (!latest || latest.id !== draft.id || latest.status !== "acik") throw new Error("Açık sayım bulunamadı.");
+        const entries = latest.items.map((i) => {
+          const old = draft.items.find((x) => x.id === i.id);
+          return old ? { ...i, counted: old.counted, adjustment_reason: old.adjustment_reason } : i;
+        });
+        setCount({ ...latest, items: entries });
+        const reasonError = countSubmissionError(entries.map((i) => ({ expected: i.expected, counted: i.counted, adjustmentReason: i.adjustment_reason })));
+        if (reasonError) throw new Error(reasonError);
+        await withStockTimeout(Promise.all(entries.map((i) => db.setCountEntry(i.id, i.counted, i.adjustment_reason))));
+        await withStockTimeout(db.submitCount(draft.id));
+        await refresh();
+      } catch (e) {
+        // Gönderme anında stok değişmişse yeni bekleneni al; kullanıcı girişlerini koru.
+        await refresh().catch(() => undefined);
+        throw e;
+      } finally { setCountBusy(false); }
+    });
+  };
 
   return (
     <>
+      <Dialog open={!!correction} onOpenChange={(open) => { if (!open && !correctionBusy) setCorrection(null); }}>
+        <DialogContent className="max-h-[90vh] w-[calc(100%_-_2rem)] min-w-0 overflow-y-auto p-4 sm:p-6">
+          <DialogHeader><DialogTitle>Düzeltme kaydı oluştur</DialogTitle>
+            <DialogDescription>Eski kayıt değişmez. Aynı parti ve rafta ters yönde yeni bir hareket oluşturulur.</DialogDescription></DialogHeader>
+          {correction && <p className="min-w-0 break-words rounded-lg bg-muted p-3 text-sm">{nameOf(correction.product_code)} · {whName(correction.warehouse_id)} · {correction.shelf_name}<br />Yeni hareket: <b>{-correction.quantity} {unitOf(correction.product_code)}</b></p>}
+          <label className="grid min-w-0 gap-1 text-sm font-semibold">Düzeltme açıklaması
+            <textarea className={input} rows={3} value={correctionReason} disabled={correctionBusy} onChange={(e) => setCorrectionReason(e.target.value)} /></label>
+          {correctionError && <p role="alert" className="text-sm font-bold text-destructive">{correctionError}</p>}
+          {correctionError === CONNECTION_ERROR && <p className="text-xs text-muted-foreground">Yanıt alınamadığı için işlem kaydedilmiş olabilir. Tekrar denemeden önce hareket geçmişini kontrol edin.</p>}
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+            <button className="min-w-0 rounded-lg border border-border px-3 py-2 text-sm font-semibold" disabled={correctionBusy} onClick={() => setCorrection(null)}>Vazgeç</button>
+            <button className={btn} disabled={correctionBusy} onClick={() => void saveCorrection()}>{correctionBusy ? "Kaydediliyor..." : "Düzeltme kaydı oluştur"}</button>
+          </div>
+        </DialogContent>
+      </Dialog>
       {perm.transfer && (
         <section id="transferler" className={`${card} scroll-mt-4`}>
           <div className={head}><ArrowLeftRight className="size-5 shrink-0 text-primary" /><h2 className="min-w-0 font-display text-xl font-bold text-foreground">Depo / Raf Transferi</h2></div>
@@ -172,7 +237,7 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
                 {dstShelves.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select></label>
             <label className="grid min-w-0 gap-1 text-xs font-semibold text-muted-foreground">Miktar{tProduct ? ` (${tProduct.unit})` : ""}
-              <input type="number" min="0" step="any" inputMode="decimal" className={input} value={tQty} onChange={(e) => setTQty(e.target.value)} /></label>
+              <input type="number" min="0" step={tProduct?.unit.trim().toLowerCase() === "adet" ? "1" : "any"} inputMode="decimal" className={input} value={tQty} onChange={(e) => setTQty(e.target.value)} /></label>
             <button className={`${btn} w-full self-end sm:w-auto`} onClick={doTransfer} disabled={!tCode || sameSpot || transferBusy}>{transferBusy ? "Kaydediliyor..." : "Transfer Et"}</button>
           </div>
           {transferError && <p role="alert" className="px-4 pb-4 text-sm font-bold text-destructive sm:px-5">{transferError}</p>}
@@ -223,7 +288,7 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
                 {count.items.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted-foreground">Sayılacak stok yok.</li>}
                 {count.items.map((i) => {
                   const diff = difference(i);
-                  const readOnly = count.status === "onay_bekliyor";
+                  const readOnly = count.status === "onay_bekliyor" || countBusy;
                   return (
                     <li key={i.id} className="grid min-w-0 gap-3 px-4 py-4">
                       <div className="min-w-0">
@@ -249,7 +314,7 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
                     {count.items.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">Sayılacak stok yok.</td></tr>}
                     {count.items.map((i) => {
                       const diff = difference(i);
-                      const readOnly = count.status === "onay_bekliyor";
+                      const readOnly = count.status === "onay_bekliyor" || countBusy;
                       return (
                         <tr key={i.id} className="border-t border-border align-top">
                           <td className="px-4 py-2 font-semibold text-foreground">{nameOf(i.product_code)}</td>
@@ -266,8 +331,8 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
               </div>
               <div className="grid gap-3 border-t border-border px-4 py-3 sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:px-5">
                 {count.status === "acik" ? (
-                  <><p className="min-w-0 text-xs text-muted-foreground sm:mr-auto">Farkı olan her ürün için neden yazın. Onaya göndermek stoğu değiştirmez.</p>
-                    <button className={`${btn} w-full sm:w-auto`} onClick={submitCount}>Sayımı Onaya Gönder</button></>
+                  <><p className="min-w-0 text-xs text-muted-foreground sm:mr-auto">Beklenen miktar gönderme anındaki güncel raf stoğudur. Farkı olan her ürün için neden yazın. Onaya göndermek stoğu değiştirmez.</p>
+                    <button className={`${btn} w-full sm:w-auto`} disabled={countBusy} onClick={submitCount}>{countBusy ? "Kaydediliyor..." : "Sayımı Onaya Gönder"}</button></>
                 ) : perm.approveCount ? (
                   <><p className="min-w-0 text-xs text-muted-foreground sm:mr-auto">Onaylandığında farklar sayım düzeltmesi olarak işlenir.</p>
                     <button className={`${btn} w-full sm:w-auto`} onClick={() => { if (window.confirm("Sayım onaylansın mı? Farklar stoğa işlenecek.")) void run(async () => { await db.approveCount(count.id); await refresh(); await onChanged(); }); }}>Sayımı Onayla</button></>
@@ -312,9 +377,13 @@ export function StockOperations({ perm, userId, warehouseId, warehouses, shelves
             {filteredMoves.map((m) => (
               <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 px-4 py-3 text-sm sm:gap-3 sm:px-5">
                 <div className="min-w-0 break-words">
-                  <p className="font-semibold text-foreground">{nameOf(m.product_code)} · <span className="font-medium text-muted-foreground">{TYPE_LABEL[m.movement_type] ?? m.movement_type}</span></p>
+                  {eligible(m) ? <button className="text-left font-semibold text-foreground hover:text-primary" onClick={() => openCorrection(m)} aria-label={`${nameOf(m.product_code)} ${TYPE_LABEL[m.movement_type]} kaydını aç`}>{nameOf(m.product_code)} · <span className="font-medium text-muted-foreground">{TYPE_LABEL[m.movement_type] ?? m.movement_type}</span></button>
+                    : <p className="font-semibold text-foreground">{nameOf(m.product_code)} · <span className="font-medium text-muted-foreground">{TYPE_LABEL[m.movement_type] ?? m.movement_type}</span></p>}
                   <p className="text-xs text-muted-foreground">{whName(m.warehouse_id)} · {m.shelf_name} · {new Date(m.created_at).toLocaleString("tr-TR")} · {who(m.created_by)}</p>
                   {m.note && <p className="mt-1 text-xs text-foreground"><span className="font-semibold">Açıklama:</span> {m.note}</p>}
+                  {eligible(m) && <button className="mt-1 text-left text-xs font-semibold text-primary hover:underline" onClick={() => openCorrection(m)}>Düzeltme kaydı oluştur</button>}
+                  {corrected.has(m.id) && <p className="mt-1 text-xs text-muted-foreground">Düzeltme kaydı oluşturuldu; orijinal kayıt korunuyor.</p>}
+                  {m.correction_of && <p className="mt-1 break-all text-xs text-muted-foreground">Düzeltilen hareket: {m.correction_of}</p>}
                 </div>
                 <span className={`whitespace-nowrap text-right text-xs font-bold sm:text-sm ${m.quantity < 0 ? "text-destructive" : "text-success"}`}>{m.quantity > 0 ? `+${m.quantity}` : m.quantity} {unitOf(m.product_code)}</span>
               </li>

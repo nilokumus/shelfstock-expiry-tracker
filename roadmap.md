@@ -14,3 +14,5 @@
 - [x] Silinemez/değiştirilemez işlem geçmişi ve ürün/tür/depo/tarih filtreleri
 - [x] Stok giriş/çıkış, transfer, sayım ve geçmiş için telefon uyumu
 - [x] Müdür/Depo Sorumlusu özet sayaçları; tüm roller için hızlı işlemler ve yüklenme/boş liste mesajları
+
+- [ ] Prompt 2: geçmiş SKT ve adet doğrulamaları, güncel sayım bekleneni, açıklamalı ters hareket
